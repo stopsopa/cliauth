@@ -146,7 +146,7 @@ func run(argv []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, get
 	var values []string
 
 	if getenv("CLIAUTH_NO_BROWSER") == "true" {
-		values, err = runTerminal(a, pageURL(base, a.Suffix), itemName(a.Suffix), stderr)
+		values, err = runTerminal(a, manualURL(base, a.Suffix, a.Fields), itemName(a.Suffix), stderr)
 	} else {
 		// html to show on the page above the fields - the page fetches it from the listener
 		html := ""

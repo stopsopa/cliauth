@@ -98,7 +98,8 @@ For pure terminal environment (ssh, server without a browser). Only the exact va
 
 1. no listener is launched, no browser is opened
 2. printed to stderr (stdout is reserved for the values, it is usually captured by `$(...)`):
-   - the url which would be opened in the browser
+   - the url to open in a browser by hand: `<page><query>#manual.<field>,<field>[/<own hash>]`.
+     It opens the page in manual mode (see "Manual mode of auth.html")
    - the name of the login item in Bitwarden = query string of that url (`?p=...&s=...`),
      to find the values in the password manager manually
 3. the fields are asked one by one, in the order given to `--json` / `--map` (default mode: `password`).
@@ -168,15 +169,33 @@ regex:   .*[?&]p=github\.com/stopsopa/stopsopa\.github\.io&s=scripts/secureenv\.
 - the regex ignores schema, host and port on purpose (decision: personal tool, the same record
   works on production and on local dev server).
 
+## Manual mode of auth.html
+
+The page opened by a human for one particular call (terminal mode prints such url, the generator links to it).
+Detected by (one is enough, and only when there is no `#<port>.<state>.<fields>`):
+
+- parameter `p` in the query: every call is `?p=<project>&s=<script>` by convention, the generator never uses `p`
+- hash `#manual.<field>,<field>[/<own hash>]` - it also says which fields to show (without it: `username`, `password`)
+
+There is no listener: nothing is sent anywhere. The page shows the same fields as the form (the same `id`, `name`,
+`type`, `autocomplete` - so Bitwarden fills them in), each with a "Copy" button, to paste the values in the terminal.
+The address bar is cleaned the same way as in the form (`#manual...` removed, own hash restored).
+Link "generator" at the bottom works as in the form.
+
+Implemented in `go/web/auth.html` (the page of the Go version, published on GitHub Pages).
+
 ## Direct mode of auth.html (generator)
 
-When the page is opened without `#<port>.<state>.<fields>` it is not a call from `auth.sh`.
+When the page is opened without `#<port>.<state>.<fields>`, without `p` in the query and without `#manual.<fields>`,
+it is not about any particular call.
 Instead of the form it shows the generator:
 
 0. at the very top: current url of the page in one not wrapped line (`<pre>`, scrolled horizontally)
    with copy button, refreshed after every change - the url carries the whole state of the generator.
 
 1. inputs: project url, script path -> shows `regex` (for Bitwarden) and `query` (for the cli), with copy buttons.
+   Below them, when project + script and the fields are valid: link to this page in manual mode
+   (`<page><query>#manual.<fields>`), a regular gcp-css link opened in the same tab.
    Next to the regex: list of custom fields to create in the login item (the extra fields).
 2. two tabs (vanilla-tabs, the copy from `/noprettier`, manual `bind()` + `active({ onChange })`):
    - **env vars** (`--map`, as `env_vars.sh`): checkboxes `username` and `password` (at least one, both allowed),

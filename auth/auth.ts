@@ -364,12 +364,22 @@ const terminal = async (): Promise<void> => {
 
   const item: string = queryIndex === -1 ? "(no query string in the url)" : withoutHash.slice(queryIndex);
 
+  // <page><query>#manual.<field>,<field>[/<own hash>] - MANUAL MODE of auth.html: the fields with "Copy" buttons,
+  // nothing is sent anywhere. Without that hash the page would not know which fields are asked for.
+  const ownHashIndex: number = target.indexOf("#");
+
+  const manual: string = `${withoutHash}#manual.${args.fields.join(",")}${ownHashIndex === -1 ? "" : `/${target.slice(ownHashIndex + 1)}`}`;
+
   process.stderr.write(
     [
       "",
       "auth.ts: CLIAUTH_NO_BROWSER=true - terminal mode: no listener, no browser",
       "",
-      `  url (would be opened in the browser):  ${target}`,
+      "  open this url in any browser with Bitwarden (also on another machine): it shows the fields below,",
+      '  Bitwarden fills them in and each value has a "Copy" button - nothing is sent anywhere from that page',
+      "",
+      `    ${manual}`,
+      "",
       `  name of the login item in Bitwarden:   ${item}`,
       "",
       "  provide the values (Ctrl+C to cancel):",

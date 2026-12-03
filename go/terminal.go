@@ -13,7 +13,8 @@ import (
 
 // runTerminal is the terminal mode (CLIAUTH_NO_BROWSER=true): for pure terminal environment (ssh, no browser).
 // No listener, no browser:
-//  1. prints the url which would be opened in the browser and the name of the login item in Bitwarden,
+//  1. prints the url to open in a browser by hand (MANUAL MODE of auth.html: the fields with "Copy" buttons,
+//     nothing is sent anywhere) and the name of the login item in Bitwarden,
 //     to find the values in the password manager manually (to stderr: stdout is only for the values)
 //  2. asks for each field, one by one
 //
@@ -70,7 +71,11 @@ func runTerminal(a Args, page string, item string, stderr io.Writer) ([]string, 
 	fmt.Fprintf(stderr, `
 cliauth: CLIAUTH_NO_BROWSER=true - terminal mode: no listener, no browser
 
-  url (would be opened in the browser):  %s
+  open this url in any browser with Bitwarden (also on another machine): it shows the fields below,
+  Bitwarden fills them in and each value has a "Copy" button - nothing is sent anywhere from that page
+
+    %s
+
   name of the login item in Bitwarden:   %s
 
   provide the values (Ctrl+C to cancel):

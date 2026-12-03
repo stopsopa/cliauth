@@ -88,7 +88,7 @@ func splitSuffix(suffix string) (string, string) {
 	return suffix[:index], suffix[index+1:]
 }
 
-// pageURL is the url of the landing page as the user knows it, printed in terminal mode.
+// pageURL is the url of the landing page as the user knows it.
 func pageURL(base string, suffix string) string {
 	return base + "/auth.html" + suffix
 }
@@ -100,6 +100,23 @@ func targetURL(base string, suffix string, port int, state string, fields []stri
 	query, hash := splitSuffix(suffix)
 
 	target := fmt.Sprintf("%s/auth.html%s#%d.%s.%s", base, query, port, state, strings.Join(fields, ","))
+
+	if hash != "" {
+		target += "/" + hash
+	}
+
+	return target
+}
+
+// manualURL is the url printed in terminal mode, to be opened in the browser by hand:
+// <page><query>#manual.<field>,<field>[/<own hash>]
+// The page shows these fields without sending them anywhere (MANUAL MODE of auth.html): the password manager
+// fills them in and the user copies the values to the terminal. Without the hash the page would not know
+// which fields are asked for.
+func manualURL(base string, suffix string, fields []string) string {
+	query, hash := splitSuffix(suffix)
+
+	target := fmt.Sprintf("%s/auth.html%s#manual.%s", base, query, strings.Join(fields, ","))
 
 	if hash != "" {
 		target += "/" + hash

@@ -148,6 +148,14 @@ func TestPageDeliveredAndItem(t *testing.T) {
 		t.Errorf("deliveredURL: got >%s<", got)
 	}
 
+	if got := manualURL(base, "?p=a&s=b", []string{"username", "password", "extra_data"}); got != "https://stopsopa.github.io/auth.html?p=a&s=b#manual.username,password,extra_data" {
+		t.Errorf("manualURL: got >%s<", got)
+	}
+
+	if got := manualURL(base, "?p=a&s=b#own", []string{"password"}); got != "https://stopsopa.github.io/auth.html?p=a&s=b#manual.password/own" {
+		t.Errorf("manualURL with own hash: got >%s<", got)
+	}
+
 	if got := itemName("?p=github.com/a/b&s=x.sh#own"); got != "?p=github.com/a/b&s=x.sh" {
 		t.Errorf("itemName: got >%s<", got)
 	}

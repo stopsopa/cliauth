@@ -137,8 +137,9 @@ Open that address in the browser: opened directly (not by `cliauth`) the page is
 of the regular expression for Bitwarden and of a ready to paste snippet for your script.
 
 One more env var, for a pure terminal environment (ssh, no browser): with `CLIAUTH_NO_BROWSER=true`
-nothing is opened, `cliauth` prints the url and the name of the login item in Bitwarden and asks
-for the values in the terminal, one by one. The output is the same.
+nothing is opened, `cliauth` prints the name of the login item in Bitwarden and a url to open by hand
+in any browser (the page then only shows the fields, filled in by Bitwarden, with "Copy" buttons), and
+asks for the values in the terminal, one by one. The output is the same.
 
 ### Update
 

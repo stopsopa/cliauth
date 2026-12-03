@@ -161,10 +161,32 @@ The page opened by `cliauth` has a small link "generator" at the bottom, prepopu
 
 ## Terminal mode: `CLIAUTH_NO_BROWSER=true`
 
-For pure terminal environment (ssh, no browser). No listener, no browser. On stderr it prints the url which
-would be opened and the name of the login item in Bitwarden, then asks for the fields one by one. After the last
-one everything continues as usual (the same stdout). Input is read from `/dev/tty`, so it works inside `$(...)`
-and with `--html`. Ignored in this mode: `--html`, `--browser`, `--timeout`, `--port`. Ctrl+C: exit 1.
+For pure terminal environment (ssh, no browser). No listener, no browser. On stderr it prints the name of the
+login item in Bitwarden and a url to open by hand in any browser with Bitwarden (also on another machine):
+
+```
+https://stopsopa.github.io/cliauth/auth.html?p=github.com/me/project&s=deploy.sh#manual.username,password
+```
+
+That url opens the page in **manual mode**: the same fields, filled in by Bitwarden, each with a "Copy" button.
+Nothing is sent anywhere from it - there is no listener to send to. Then `cliauth` asks for the fields one by one
+(paste what was copied). After the last one everything continues as usual (the same stdout). Input is read from
+`/dev/tty`, so it works inside `$(...)` and with `--html`. Ignored in this mode: `--html`, `--browser`,
+`--timeout`, `--port`. Ctrl+C: exit 1.
+
+## Modes of the page
+
+`auth.html` decides what to show from its own url:
+
+| url                                                    | mode      | what is shown                                                        |
+| ------------------------------------------------------ | --------- | -------------------------------------------------------------------- |
+| `...#<port>.<state>.<fields>` (opened by `cliauth`)     | form      | the fields + "Send to CLI": the values go to the listener             |
+| `?p=...` in the query, or `...#manual.<fields>`         | manual    | the fields with "Copy" buttons, nothing is sent (terminal mode)       |
+| anything else                                          | generator | regex for Bitwarden, snippet for the script                           |
+
+`p` is enough to tell a call from the generator: every call is `?p=<project>&s=<script>` by convention, and
+the generator never uses `p` (its own parameters are `project`, `script`, `fields`...). Without `#manual.<fields>`
+the manual mode shows `username` and `password`. The generator links to the manual page of what is defined in it.
 
 ## How it works
 

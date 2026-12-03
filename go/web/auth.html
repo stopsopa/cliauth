@@ -22,7 +22,11 @@
   GET http://127.0.0.1:<port>/wait?state=<state> is kept open: its end means that cliauth is gone
   (Ctrl+C, timeout) - then onCancelled() closes the tab. cliauth uses the same connection to notice a closed tab.
 
-  DIRECT MODE (generator): the page opened without #<port>.<state>.<fields> - by a human, not by cliauth.
+  MANUAL MODE: the page opened by a human with "p" in the query (?p=<project>&s=<script>) or with the hash
+  #manual.<field>,<field> - what terminal mode of cliauth (CLIAUTH_NO_BROWSER=true) prints and what the generator
+  links to. No listener: the fields are only shown (filled in by the password manager), each with a "Copy" button.
+
+  DIRECT MODE (generator): the page opened without any of the above - by a human, not by cliauth.
   Instead of the form it shows the generator: project + script -> regex for Bitwarden, name of the login item
   and ready to paste bash snippet (tabs: --map / --json). State of the generator is kept in the query string.
   Logic: ./toBitwarden.js, ./lib/generatorState.js, ./lib/snippet.js (plain ES modules next to this file, tests next to them),
@@ -157,6 +161,15 @@
       .auth_bitwarden {
         width: min(900px, calc(100% - 32px));
 
+        /* link to this page in MANUAL MODE: the url is long and has no spaces */
+        .auth_manual_row {
+          margin: 0 0 var(--gcp-css-field-gap);
+
+          a {
+            overflow-wrap: anywhere;
+          }
+        }
+
         /* readonly input with generated value + its "Copy" button */
         .auth_copy_row {
           display: flex;
@@ -205,6 +218,21 @@
         bottom: 8px;
         font-size: 12px;
         color: var(--gcp-css-gray-text);
+      }
+
+      /* MANUAL MODE: each field has a "Copy" button next to it */
+      .auth_form.auth_manual {
+        width: 420px;
+
+        .auth_copy_row {
+          display: flex;
+          align-items: flex-start;
+          gap: 8px;
+
+          .input-wrapper {
+            flex: 1;
+          }
+        }
       }
 
       .auth_form {
@@ -689,8 +717,8 @@
     </div>
 
     <form class="gcp-css auth_form" method="POST" data-testid="auth-form">
-      <h2>Deliver values to CLI</h2>
-      <p>The values are sent only to the script waiting on this computer (127.0.0.1).</p>
+      <h2 data-testid="auth-title">Deliver values to CLI</h2>
+      <p data-testid="auth-description">The values are sent only to the script waiting on this computer (127.0.0.1).</p>
       <p class="auth_error" hidden data-testid="auth-error">
         Missing or invalid #port.state.fields in the url - this page has to be opened by cliauth
       </p>
@@ -800,6 +828,15 @@
         <button type="button" data-testid="generator-query-copy">Copy</button>
       </div>
 
+      <!--
+        Shown when project + script give a valid query and the fields are valid: this page in MANUAL MODE
+        for exactly what is defined here (?p=...&s=...#manual.<fields>). The same tab on purpose: "back" returns here.
+      -->
+      <p class="auth_manual_row" hidden data-testid="generator-manual-row">
+        The page for these values, without cliauth (what terminal mode prints) - to check that Bitwarden fills it in:
+        <a data-testid="generator-manual-link"></a>
+      </p>
+
       <!-- content of both panels is rendered by the module script at the end of <body> -->
       <div data-vanilla-tabs data-testid="generator-tabs">
         <div data-buttons>
@@ -835,6 +872,45 @@
       //      #54321.0123456789abcdef0123456789abcdef.username,password,extra_data/some_hash
       // <own hash> is the hash passed to cliauth in its first argument ("?query#some_hash") - match[4]
       const match = location.hash.match(/^#(\d{1,5})\.([0-9a-f]{32})\.([a-zA-Z0-9_]+(?:,[a-zA-Z0-9_]+)*)(?:\/(.*))?$/);
+
+      /**
+       * MANUAL MODE: the page opened by a human for one particular call of cliauth, not by cliauth itself -
+       * terminal mode (CLIAUTH_NO_BROWSER=true) prints such url, the generator links to it.
+       * There is no listener to send the values to: the page only shows the fields, the password manager
+       * fills them in and each of them has a "Copy" button, to paste the value in the terminal.
+       *
+       * Detected by (one is enough):
+       *   - parameter "p" in the query: by convention every call of cliauth is "?p=<project>&s=<script>",
+       *     the generator never uses "p" (its parameters are "project", "script"... - ./lib/generatorState.js)
+       *   - hash "#manual.<field>,<field>[/<own hash>]" - it also says which fields to show
+       *     (without it: username and password)
+       */
+      const manualHash = location.hash.match(/^#manual\.([a-zA-Z0-9_]+(?:,[a-zA-Z0-9_]+)*)(?:\/(.*))?$/);
+
+      const manual = !match && (manualHash !== null || new URLSearchParams(location.search).has("p"));
+
+      /**
+       * Link to the generator: the same page without the hash and without "p" (= DIRECT MODE), with its state
+       * built from what this page knows (./lib/generatorState.js, generatorLink()):
+       *   ?p=...&s=...                 ->  project, script
+       *   names of the fields          ->  username / password checkboxes + extra fields (name:ENV,name:ENV)
+       * Names of env vars and the mode (--map / --json) are not known here: the generator shows defaults
+       * (env var = name in upper case, tab "env vars").
+       * Not awaited and never fatal: the page works without the link (it just stays hidden).
+       */
+      function showGeneratorLink(search, names) {
+        import("./lib/generatorState.js")
+          .then(({ generatorLink }) => {
+            const link = document.querySelector('[data-testid="auth-generator-link"]');
+
+            const query = generatorLink(search, names).toString();
+
+            link.href = location.pathname + (query ? `?${query}` : "");
+
+            link.hidden = false;
+          })
+          .catch((e) => console.error(`link to the generator not shown: ${e.message}`));
+      }
 
       /**
        * Creates one gcp-css field (order of elements matters: input, then label):
@@ -913,32 +989,7 @@
 
         fields.querySelector("input").focus();
 
-        /**
-         * Link to the generator: the same page without the hash (= DIRECT MODE), with its state
-         * built from what this page knows (./lib/generatorState.js, generatorLink()):
-         *   ?p=...&s=...                 ->  project, script
-         *   fields from the hash         ->  username / password checkboxes + extra fields (name:ENV,name:ENV)
-         * Names of env vars and the mode (--map / --json) are not known here: the generator shows defaults
-         * (env var = name in upper case, tab "env vars").
-         * Not awaited and never fatal: the form works without the link (it just stays hidden).
-         */
-        {
-          const search = location.search;
-
-          const names = match[3].split(",");
-
-          import("./lib/generatorState.js")
-            .then(({ generatorLink }) => {
-              const link = document.querySelector('[data-testid="auth-generator-link"]');
-
-              const query = generatorLink(search, names).toString();
-
-              link.href = location.pathname + (query ? `?${query}` : "");
-
-              link.hidden = false;
-            })
-            .catch((e) => console.error(`link to the generator not shown: ${e.message}`));
-        }
+        showGeneratorLink(location.search, match[3].split(","));
 
         /**
          * Optional html from stdin of cliauth (--html).
@@ -1063,10 +1114,69 @@
 
         // remove port and state from the address bar, leave the query and restore own hash passed to cliauth
         history.replaceState(null, "", location.pathname + location.search + (match[4] ? `#${match[4]}` : ""));
+      } else if (manual) {
+        // MANUAL MODE, see the definition of "manual" above
+        const names = manualHash ? manualHash[1].split(",") : ["username", "password"];
+
+        document.querySelector('[data-testid="auth-title"]').textContent = "Values for the terminal";
+
+        document.querySelector('[data-testid="auth-description"]').textContent =
+          "This page was opened by hand, not by cliauth: there is no script waiting for the values and nothing is sent anywhere. Let the password manager fill the fields in, then copy each value and paste it in the terminal.";
+
+        submit.hidden = true;
+
+        form.classList.add("auth_manual");
+
+        form.addEventListener("submit", (e) => e.preventDefault());
+
+        const fields = document.querySelector('[data-testid="auth-fields"]');
+
+        /**
+         * <div class="auth_copy_row">
+         *   <div class="input-wrapper"> ... the same field as in the form for cliauth ... </div>
+         *   <button type="button" data-testid="auth-copy-<name>">Copy</button>
+         * </div>
+         */
+        fields.append(
+          ...names.map((name) => {
+            const row = document.createElement("div");
+            row.className = "auth_copy_row";
+
+            const field = buildField(name);
+
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = "Copy";
+            button.dataset.testid = `auth-copy-${name}`;
+
+            button.addEventListener("click", async () => {
+              await navigator.clipboard.writeText(field.querySelector("input").value);
+
+              button.textContent = "Copied";
+
+              setTimeout(() => {
+                button.textContent = "Copy";
+              }, 1500);
+            });
+
+            row.append(field, button);
+
+            return row;
+          }),
+        );
+
+        fields.querySelector("input").focus();
+
+        showGeneratorLink(location.search, names);
+
+        // remove our part from the address bar, leave the query and restore own hash passed to cliauth
+        if (manualHash) {
+          history.replaceState(null, "", location.pathname + location.search + (manualHash[2] ? `#${manualHash[2]}` : ""));
+        }
       } else {
         /**
-         * DIRECT MODE: no "#<port>.<state>.<fields>" and no "#delivered" in the url, so the page
-         * was not opened by cliauth - somebody just loaded it in the browser.
+         * DIRECT MODE: none of the above - no "#<port>.<state>.<fields>", no "#delivered", no "p" in the query
+         * and no "#manual.<fields>" - so somebody just loaded the page in the browser.
          * There is no listener to send anything to: instead of the form show the generator.
          * The module script below does the rest.
          */
@@ -1179,6 +1289,23 @@
             error.textContent = messages.join(" | ");
 
             error.hidden = messages.length === 0;
+
+            // link to this page in MANUAL MODE: only when everything needed to build it is valid
+            {
+              const row = $("generator-manual-row");
+
+              const link = $("generator-manual-link");
+
+              row.hidden = generated.query === "" || errors.length > 0 || list.length === 0;
+
+              if (!row.hidden) {
+                const address = `${location.pathname}${generated.query}#manual.${list.map((field) => field.name).join(",")}`;
+
+                link.href = address;
+
+                link.textContent = location.origin + address;
+              }
+            }
 
             $("generator-custom-fields").textContent =
               list

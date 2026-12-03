@@ -14,6 +14,8 @@ Each release has its own `## vX.Y.Z` section. The release workflow copies the se
 
   The download is verified against `SHA256SUMS.txt` and really executed before the installed file is touched; after any failure the installed file is what it was. `CLIAUTH_CONFIRM=false` skips the question, `CLIAUTH_RELEASES` replaces the place the releases come from (url or local directory). `v0.0.1` doesn't have it yet: update from it by hand, once.
 
+- **manual mode of the landing page**, for terminal mode (`CLIAUTH_NO_BROWSER=true`): the url printed in the terminal (`...?p=...&s=...#manual.<fields>`) now opens the fields with "Copy" buttons instead of the generator. Nothing is sent from that page, the values are pasted in the terminal. Every url with `p` in the query opens it; the generator links to it.
+
 - new optional env var `CLIAUTH_PATH`: the directory of `auth.html` on the server. With it `cliauth` can open a page which is not in the root of the server, like the public one of this project on GitHub Pages, https://stopsopa.github.io/cliauth/auth.html:
 
   ```sh
