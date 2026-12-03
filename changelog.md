@@ -4,6 +4,16 @@ Each release has its own `## vX.Y.Z` section. The release workflow copies the se
 
 ## v0.0.2
 
+- **`cliauth --update`**: the binary replaces itself with a release from GitHub. Everything about it: [README, Update](https://github.com/stopsopa/cliauth#update).
+
+  ```sh
+  cliauth --update            # to the latest release
+  cliauth --update v0.0.2     # to the given one (also an older one)
+  cliauth --update --check    # only say whether there is something newer
+  ```
+
+  The download is verified against `SHA256SUMS.txt` and really executed before the installed file is touched; after any failure the installed file is what it was. `CLIAUTH_CONFIRM=false` skips the question, `CLIAUTH_RELEASES` replaces the place the releases come from (url or local directory). `v0.0.1` doesn't have it yet: update from it by hand, once.
+
 - new optional env var `CLIAUTH_PATH`: the directory of `auth.html` on the server. With it `cliauth` can open a page which is not in the root of the server, like the public one of this project on GitHub Pages, https://stopsopa.github.io/cliauth/auth.html:
 
   ```sh

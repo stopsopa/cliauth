@@ -42,7 +42,8 @@ The url is built as `<schema>://<hostname>[:<port>][<path>]/auth.html`. `CLIAUTH
 export CLIAUTH_NO_BROWSER=true                # optional: terminal mode (see below)
 ```
 
-There are no other env vars. Everything else is an argument.
+There are no other env vars of the tool itself, everything else is an argument.
+Two more are read only by `cliauth --update`: `CLIAUTH_CONFIRM`, `CLIAUTH_RELEASES` (see [Update](#update)).
 
 ## Usage
 
@@ -50,6 +51,7 @@ There are no other env vars. Everything else is an argument.
 cliauth "<suffix>" [--browser <name>] [--html] [--timeout <sec>] [--port <port>]
                    [--json <field> ... | [--export] --map <field> <ENV> ...]
 cliauth --get <field>
+cliauth --update [<tag> | --check]
 cliauth --version
 cliauth --help
 ```
@@ -108,6 +110,43 @@ eval "${CLIAUTH_EXPORTS}"
 
 Don't write these by hand: the generator produces them. Working demos: `examples/env_vars.sh`, `examples/json.sh`.
 
+## Update
+
+```
+cliauth --update            update to the latest release
+cliauth --update <tag>      install the given release (also an older one), e.g. v0.1.0
+cliauth --update --check    only say whether there is something newer, change nothing
+```
+
+The binary replaces itself with a release from https://github.com/stopsopa/cliauth/releases
+(`update.go`, the idea and the order of steps: `UPDATE_IMPLEMENTATION.md` of https://github.com/stopsopa/xx):
+
+1. the latest tag is read from the redirect of `<releases>/latest` (no api, no token)
+2. `SHA256SUMS.txt` and the binary of this platform are downloaded, the binary to `<installed>.new-<pid>`,
+   next to the installed file
+3. its sha256 has to match, then it is executed: `--version` has to print the tag.
+   Until here nothing installed was touched
+4. the installed file is copied aside, the new one is renamed into its place and executed again;
+   when that fails the copy is put back
+5. temporary files are always removed
+
+| env var            | meaning                                                                                       |
+| ------------------ | --------------------------------------------------------------------------------------------- |
+| `CLIAUTH_CONFIRM`  | `false`: don't ask before replacing the file. Without a terminal and without it: error, nothing changed |
+| `CLIAUTH_RELEASES` | where the releases are: url or local directory (leading `~/` is home). Default: GitHub        |
+
+Layout of `CLIAUTH_RELEASES`, the same for both forms: `<releases>/latest` (url: redirects to
+`<releases>/tag/<tag>`, directory: a file containing the tag) and `<releases>/download/<tag>/<file>`.
+The tests use the local form with two really compiled binaries (`update_test.go`), and the url form
+with a local http server.
+
+- a local build (`dev`) refuses to update; the comparison is "different", not "newer", so an older tag can be installed
+- started through a symlink: the real file is replaced
+- no http client or checksum tool is needed on the machine: both are in the standard library of Go
+- the checksum comes from the same release as the binary: it protects against a broken download,
+  not against somebody who controls the release
+- only the binary is updated, the landing page (`web/`) is deployed separately
+
 ## Generator
 
 `<server>/auth.html` opened directly (not by `cliauth`) is the generator:
@@ -161,7 +200,8 @@ Listener: CORS only for the origin of the landing page, answers Private Network 
 In the root of the repository: [README.md](../README.md#development) (`xx` menu, tests, github actions, how a release is made).
 
 ```
-main.go  args.go  url.go  server.go  terminal.go  output.go     the program (package main), *_test.go next to them
+main.go  args.go  url.go  server.go  terminal.go  output.go  update.go
+                                                                the program (package main), *_test.go next to them
 web/auth.html                                                   landing page + generator (single file, css embedded)
 web/toBitwarden.js  web/lib/generatorState.js  web/lib/snippet.js
                                                                 logic of the generator, *.test.js next to them

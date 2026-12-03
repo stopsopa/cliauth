@@ -142,8 +142,23 @@ for the values in the terminal, one by one. The output is the same.
 
 ### Update
 
-There is no self update: repeat steps 1 and 2 with a newer release (and step 3 when the release
-says the page has changed).
+```sh
+cliauth --update            # to the latest release
+cliauth --update v0.1.0     # to the given one (also an older one)
+cliauth --update --check    # only say whether there is something newer
+```
+
+All or nothing: the checksum of the download is verified against `SHA256SUMS.txt` of the release,
+the new binary is started and asked for its version before the installed one is replaced, and once
+more after (when that fails the previous binary is put back). It asks before replacing the file;
+`CLIAUTH_CONFIRM=false` skips the question. A local build (`cliauth --version` prints `dev`) refuses
+to update. The checksum comes from the same release as the binary: it protects against a broken
+download, not against somebody who controls the release.
+
+Only the binary is updated. The landing page is deployed separately: repeat step 3 when the release
+says the page has changed (not needed when you use the public page, it is published with every release).
+
+`v0.0.1` has no `--update`: from that one update by hand, repeating steps 1 and 2.
 
 ## Usage
 
@@ -180,6 +195,7 @@ Everything else (all arguments, html above the form, the generator, terminal mod
 | `xx "example env_vars"`             | `/bin/bash go/examples/env_vars.sh`                    | compile + demo of the binary                                      |
 | `xx "auth json"`                    | `/bin/bash auth/json.sh`                               | demo of the original implementation                               |
 | `xx "auth env_vars"`                | `/bin/bash auth/env_vars.sh`                           | demo of the original implementation                               |
+| `xx "update test"`                  | `go test -run 'TestUpdate' ...`                        | only the tests of `cliauth --update` (fake releases in a local directory) |
 | `xx dist [version]`                 | `/bin/bash bash/dist.sh [version]`                     | all files of a release in `dist/`                                 |
 | `xx "release notes preview" [tag]`  | `/bin/bash bash/release_notes.sh ...`                  | the body of the release page, without releasing                   |
 | `xx publish`                        | `/bin/bash tag.sh [patch\|minor\|major]`               | next version tag created and pushed: the release                  |

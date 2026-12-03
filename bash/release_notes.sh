@@ -8,7 +8,7 @@
 #
 # The body consists of:
 #   1. section "## <tag>" of changelog.md (skipped when there is no such section)
-#   2. for each binary a block of commands: download + verify checksum
+#   2. how to update, then for each binary a block of commands: download + verify checksum
 #      (hashes from <directory>/SHA256SUMS.txt, lines "<hash>  <file>"; without the directory
 #      the blocks have no checksum part). The file lands in a new temporary directory
 #      (the block starts with cd to it), README.md (Install -> 2. Install the binary) continues from there
@@ -71,6 +71,15 @@ EEE
 fi
 
 cat <<EEE
+### Update
+
+\`\`\`sh
+cliauth --update            # to the latest release
+cliauth --update ${TAG}     # to this one
+\`\`\`
+
+(\`v0.0.1\` has no \`--update\`: from that one install by hand, below.)
+
 ### Installation & Checksum Verification
 
 A release is two things: the binary \`cliauth\` and the static files of the landing page it opens in the browser (\`${WEB}\`).
@@ -180,7 +189,7 @@ verify "$(hash "${WEB}")" "${WEB}"
 cat <<EEE
 \`\`\`
 
-Checksums of all files are also in \`SHA256SUMS.txt\`.
+Checksums of all files are also in \`SHA256SUMS.txt\` (\`cliauth --update\` verifies the binary by itself).
 EEE
 
 if [[ -n "${DIST}" ]]; then

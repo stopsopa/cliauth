@@ -23,6 +23,7 @@
 //	server.go    the listener and opening of the browser
 //	terminal.go  terminal mode
 //	output.go    formats of stdout
+//	update.go    "cliauth --update": the binary replaces itself with a release from GitHub
 package main
 
 import (
@@ -41,6 +42,9 @@ Usage:
   cliauth "<suffix>" [--browser <name>] [--html] [--timeout <sec>] [--port <port>]
                      [--json <field> ... | [--export] --map <field> <ENV> ...]
   cliauth --get <field>        (json from stdin, prints the value of the field)
+  cliauth --update             update this binary to the latest release (asks before replacing it)
+  cliauth --update <tag>       install the given release, also an older one, e.g. v0.1.0
+  cliauth --update --check     only say whether there is something newer
   cliauth --version
   cliauth --help
 
@@ -65,6 +69,11 @@ Env vars:
   CLIAUTH_PORT         optional, digits                  /  <schema>://<hostname>[:<port>][<path>]/auth.html
   CLIAUTH_PATH         optional, directory: /cliauth    /
   CLIAUTH_NO_BROWSER   "true": terminal mode - no listener, no browser, the values are asked in the terminal
+
+Env vars of --update:
+  CLIAUTH_CONFIRM      "false": don't ask before replacing the binary
+  CLIAUTH_RELEASES     where the releases are: url or local directory,
+                       default https://github.com/stopsopa/cliauth/releases
 
 Examples:
   PASSWORD="$(cliauth "?p=github.com/me/project&s=deploy.sh")" || exit 1
@@ -95,6 +104,10 @@ func fail(stderr io.Writer, err error) int {
 func run(argv []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, getenv func(string) string) int {
 	if len(argv) > 0 && argv[0] == "--get" {
 		return runGet(argv[1:], stdin, stdout, stderr)
+	}
+
+	if len(argv) > 0 && argv[0] == "--update" {
+		return runUpdate(argv[1:], stdin, stdout, stderr, getenv)
 	}
 
 	a, err := parseArgs(argv)

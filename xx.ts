@@ -91,6 +91,7 @@ cat <<EEE
   xx "example env_vars"    compile + go/examples/env_vars.sh
   xx "auth json"           auth/json.sh      (the original bash + node implementation)
   xx "auth env_vars"       auth/env_vars.sh  (the original bash + node implementation)
+  xx "update test"         only the tests of cliauth --update (two real binaries, fake releases in a local directory)
   xx dist                  all files of a release in dist/ (binaries of all platforms, cliauth-web.tar.gz, SHA256SUMS.txt)
   xx "release notes preview" v1.0.0
                            the body of the release page for that tag, without releasing
@@ -103,6 +104,7 @@ cat <<EEE
   env vars of the tool (all of them):
     CLIAUTH_SCHEMA  CLIAUTH_HOSTNAME  CLIAUTH_PORT  CLIAUTH_PATH     where auth.html is deployed
     CLIAUTH_NO_BROWSER=true                            terminal mode
+    CLIAUTH_CONFIRM=false  CLIAUTH_RELEASES            only for: cliauth --update
 
 EEE
 `,
@@ -156,6 +158,17 @@ set -e
 /bin/bash test.sh auth
 `,
       description: `only auth/: bash -n of all scripts + node --test of auth/*.test.ts and auth/lib/*.test.ts (needs node 22.18+, no npm install)`,
+      confirm: false,
+    },
+    [`update test`]: {
+      command: `
+set -e
+
+cd go
+
+go test -count=1 -v -run 'TestUpdate|TestValidTag|TestTagFromRedirect|TestChecksumFor|TestNewReleases' ./...
+`,
+      description: `only the tests of cliauth --update (go/update_test.go): builds two binaries with real versions and updates between them, releases faked in a local directory and over a local http server`,
       confirm: false,
     },
     [`serve web`]: {
