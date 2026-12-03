@@ -76,20 +76,32 @@ cat <<EEE
   🐙 GitHub: $(git ls-remote --get-url origin | awk '{\$1=\$1};1' | tr -d '\\n' | sed -E 's/git@github\\.com:([^/]+)\\/(.+)\\.git/https:\\/\\/github.com\\/\\1\\/\\2/g')
 
   cliauth: values from the password manager (Bitwarden) in the browser delivered to a cli script.
-  A Go program without dependencies: *.go, web/ (static landing page + generator), examples/, see README.md
 
-  xx compile               build bin/<arch>/cliauth          (optional argument: version, e.g. xx compile v1.2.3)
-  xx test                  go vet + go test + node --test web/
+    go/      the tool: one Go binary without dependencies + go/web/ (static landing page + generator)
+    auth/    the original implementation (bash + node), the specification: auth/SPEC.md
+    bash/    scripts of this repository (exportsource.sh for auth/, dist.sh, release_notes.sh)
+
+  xx compile               build go/bin/<arch>/cliauth       (optional argument: version, e.g. xx compile v1.2.3)
+  xx test                  everything: go vet + go test, node --test go/web, bash -n + node --test auth
   xx "test go"             only go
-  xx "test web"            only web/ (needs node, no npm install)
-  xx "serve web"           serve web/ on http://localhost:4339 for local development of the page
-  xx "example json"        compile + examples/json.sh
-  xx "example env_vars"    compile + examples/env_vars.sh
-  xx publish               new tag (patch / minor / major) pushed
+  xx "test web"            only go/web/ (needs node, no npm install)
+  xx "test auth"           only auth/ (needs node 22.18+, no npm install)
+  xx "serve web"           serve go/web/ on http://localhost:4339 for local development of the page
+  xx "example json"        compile + go/examples/json.sh
+  xx "example env_vars"    compile + go/examples/env_vars.sh
+  xx "auth json"           auth/json.sh      (the original bash + node implementation)
+  xx "auth env_vars"       auth/env_vars.sh  (the original bash + node implementation)
+  xx dist                  all files of a release in dist/ (binaries of all platforms, cliauth-web.tar.gz, SHA256SUMS.txt)
+  xx "release notes preview" v1.0.0
+                           the body of the release page for that tag, without releasing
+  xx publish               new tag (patch / minor / major) pushed: github actions build and publish the release
                            (before it: section "## <new tag>" in changelog.md)
 
+  github actions (.github/workflows/ci.yml): every push runs the tests and the build, only a pushed
+  semver tag (xx publish) creates a release
+
   env vars of the tool (all of them):
-    CLIAUTH_SCHEMA  CLIAUTH_HOSTNAME  CLIAUTH_PORT     where web/auth.html is deployed
+    CLIAUTH_SCHEMA  CLIAUTH_HOSTNAME  CLIAUTH_PORT     where auth.html is deployed
     CLIAUTH_NO_BROWSER=true                            terminal mode
 
 EEE
@@ -102,9 +114,9 @@ EEE
       command: `
 set -e
 
-/bin/bash compile.sh "\${@}"
+/bin/bash go/compile.sh "\${@}"
 `,
-      description: `build the cliauth binary for this machine: bin/<arch>/cliauth. Optional argument: version reported by the binary (default: dev), e.g. xx compile v1.2.3`,
+      description: `build the cliauth binary for this machine: go/bin/<arch>/cliauth. Optional argument: version reported by the binary (default: dev), e.g. xx compile v1.2.3`,
       confirm: false,
     },
     [`test`]: {
@@ -113,7 +125,7 @@ set -e
 
 /bin/bash test.sh
 `,
-      description: `all tests: go vet + go test (arguments, url, output, the listener, terminal mode) + node --test web/ (logic of the generator)`,
+      description: `all tests, the same as github actions run on every push: go vet + go test, node --test go/web (the generator), bash -n of all scripts + node --test auth (the original implementation)`,
       confirm: false,
     },
     [`test go`]: {
@@ -131,7 +143,16 @@ set -e
 
 /bin/bash test.sh web
 `,
-      description: `only node --test of web/*.test.js and web/lib/*.test.js (needs node, no npm install)`,
+      description: `only node --test of go/web/*.test.js and go/web/lib/*.test.js (needs node, no npm install)`,
+      confirm: false,
+    },
+    [`test auth`]: {
+      command: `
+set -e
+
+/bin/bash test.sh auth
+`,
+      description: `only auth/: bash -n of all scripts + node --test of auth/*.test.ts and auth/lib/*.test.ts (needs node 22.18+, no npm install)`,
       confirm: false,
     },
     [`serve web`]: {
@@ -140,7 +161,7 @@ set -e
 
 cat <<EEE
 
-  serving web/ on http://localhost:4339/auth.html (Ctrl+C to stop)
+  serving go/web/ on http://localhost:4339/auth.html (Ctrl+C to stop)
 
   in another terminal point cliauth to it:
 
@@ -152,31 +173,77 @@ cat <<EEE
 
 EEE
 
-python3 -m http.server 4339 --bind 127.0.0.1 --directory web
+python3 -m http.server 4339 --bind 127.0.0.1 --directory go/web
 `,
-      description: `serve web/ (landing page + generator) on http://localhost:4339 with python3, for local development of the page`,
+      description: `serve go/web/ (landing page + generator) on http://localhost:4339 with python3, for local development of the page`,
       confirm: false,
     },
     [`example json`]: {
       command: `
 set -e
 
-/bin/bash compile.sh
+/bin/bash go/compile.sh
 
-/bin/bash examples/json.sh "\${@}"
+/bin/bash go/examples/json.sh "\${@}"
 `,
-      description: `compile + examples/json.sh: demo of cliauth --json (asks which server to use and if terminal mode). Optional arguments are passed to cliauth, e.g. xx "example json" --browser Firefox`,
+      description: `compile + go/examples/json.sh: demo of cliauth --json (asks which server to use and if terminal mode). Optional arguments are passed to cliauth, e.g. xx "example json" --browser Firefox`,
       confirm: false,
     },
     [`example env_vars`]: {
       command: `
 set -e
 
-/bin/bash compile.sh
+/bin/bash go/compile.sh
 
-/bin/bash examples/env_vars.sh "\${@}"
+/bin/bash go/examples/env_vars.sh "\${@}"
 `,
-      description: `compile + examples/env_vars.sh: demo of cliauth --export --map (asks which server to use and if terminal mode). Optional arguments are passed to cliauth, e.g. xx "example env_vars" --browser Firefox`,
+      description: `compile + go/examples/env_vars.sh: demo of cliauth --export --map (asks which server to use and if terminal mode). Optional arguments are passed to cliauth, e.g. xx "example env_vars" --browser Firefox`,
+      confirm: false,
+    },
+    [`auth json`]: {
+      command: `
+set -e
+
+/bin/bash auth/json.sh "\${@}"
+`,
+      description: `auth/json.sh: demo of the original implementation (auth.sh + auth.ts, needs node), sourced auth.sh --json. Asks which server to use and if terminal mode`,
+      confirm: false,
+    },
+    [`auth env_vars`]: {
+      command: `
+set -e
+
+/bin/bash auth/env_vars.sh "\${@}"
+`,
+      description: `auth/env_vars.sh: demo of the original implementation (auth.sh + auth.ts, needs node), sourced auth.sh --map. Asks which server to use and if terminal mode`,
+      confirm: false,
+    },
+    [`dist`]: {
+      command: `
+set -e
+
+/bin/bash bash/dist.sh "\${@}"
+`,
+      description: `build all files of a release in dist/, exactly as github actions do: binaries of all platforms, cliauth-web.tar.gz, SHA256SUMS.txt. Optional argument: version (default: dev), e.g. xx dist v1.2.3`,
+      confirm: false,
+    },
+    [`release notes preview`]: {
+      command: `
+set -e
+
+TAG="\${1:-v0.0.0}"
+
+# the same shape the release job gives to bash/release_notes.sh: all files + SHA256SUMS.txt
+TMP="\$(mktemp -d)"
+
+# progress of the build goes to stderr, stdout stays clean: xx "release notes preview" > notes.md
+/bin/bash bash/dist.sh "\${TAG}" "\${TMP}" > /dev/null
+
+/bin/bash bash/release_notes.sh "\${TAG}" stopsopa/cliauth "\${TMP}"
+
+rm -rf "\${TMP:?}"
+`,
+      description: `print the body of the github release page. Optional argument: tag, to see its section of changelog.md, e.g. xx "release notes preview" v1.0.0`,
       confirm: false,
     },
     [`publish`]: {
@@ -184,7 +251,7 @@ set -e
 set -e
 /bin/bash tag.sh "\$@"
 `,
-      description: `create and push new tag (choose patch / minor / major, or: xx publish patch). Building of the release from the tag is not set up yet, see "Release" in README.md`,
+      description: `create and push new tag (choose patch / minor / major, or: xx publish patch), github actions (.github/workflows/ci.yml) will test, build and publish the release`,
       confirm: true,
     },
     ...setup,

@@ -24,7 +24,7 @@
 #       gives https://stopsopa.github.io/auth.html...
 #       The port is added to the url only when it is not default for the schema:
 #       not for https + 443, not for http + 80, not when CLIAUTH_PORT is empty.
-#       The script fails when .env doesn't exist, CLIAUTH_SCHEMA is not "http" or "https",
+#       .env is optional (then the variables have to be exported). The script fails when CLIAUTH_SCHEMA is not "http" or "https",
 #       CLIAUTH_HOSTNAME is empty or CLIAUTH_PORT is not a number.
 #       Variables already exported in the environment win over .env, that is the way to run it
 #       against any other server which serves /auth.html and /public/preprocessed.js
@@ -191,7 +191,8 @@ ___auth_main() {
       ;;
   esac
 
-  _ROOT="$(cd "${_DIR}/../.." && pwd)"
+  # root of the project: auth.sh lives in <root>/auth/, bash/exportsource.sh and .env are in <root>
+  _ROOT="$(cd "${_DIR}/.." && pwd)"
 
   # ${_SCRIPT} instead of ${0} in error messages: when sourced ${0} is the name of the calling script
 
@@ -216,18 +217,15 @@ ___auth_main() {
     return 1
   fi
 
-  if [[ ! -f "${_ROOT}/.env" ]]; then
-
-    echo "${_SCRIPT} error: file >${_ROOT}/.env< doesn't exist, CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME and CLIAUTH_PORT are expected to be defined there" >&2
-
-    return 1
-  fi
-
+  # .env is optional: without it the variables have to be exported in the environment
+  # (what is wrong then is said by the validation below).
   # read the variables from .env in a subshell: other variables from .env are not leaked
   # to the calling shell. exportsource.sh without override mode: value already exported in the environment wins
   # (CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME, CLIAUTH_PORT - one per line, in this order)
   _ENV="$(
-    eval "$(/bin/bash "${_ROOT}/bash/exportsource.sh" "${_ROOT}/.env")"
+    if [[ -f "${_ROOT}/.env" ]]; then
+      eval "$(/bin/bash "${_ROOT}/bash/exportsource.sh" "${_ROOT}/.env")"
+    fi
     printf '%s\n%s\n%s\n' "${CLIAUTH_SCHEMA}" "${CLIAUTH_HOSTNAME}" "${CLIAUTH_PORT}"
   )"
 
@@ -239,21 +237,21 @@ ___auth_main() {
 
   if [[ "${_SCHEMA}" != "http" && "${_SCHEMA}" != "https" ]]; then
 
-    echo "${_SCRIPT} error: CLIAUTH_SCHEMA=>${_SCHEMA}< from >${_ROOT}/.env< should be 'http' or 'https'" >&2
+    echo "${_SCRIPT} error: CLIAUTH_SCHEMA=>${_SCHEMA}< should be 'http' or 'https', export it or define it in >${_ROOT}/.env<" >&2
 
     return 1
   fi
 
   if [[ -z "${_HOST}" ]]; then
 
-    echo "${_SCRIPT} error: CLIAUTH_HOSTNAME is not defined or empty in >${_ROOT}/.env<" >&2
+    echo "${_SCRIPT} error: CLIAUTH_HOSTNAME is not defined or empty, export it or define it in >${_ROOT}/.env<" >&2
 
     return 1
   fi
 
   if [[ ! "${_PORT}" =~ ^[0-9]*$ ]]; then
 
-    echo "${_SCRIPT} error: CLIAUTH_PORT=>${_PORT}< from >${_ROOT}/.env< should be a number or empty" >&2
+    echo "${_SCRIPT} error: CLIAUTH_PORT=>${_PORT}< should be a number or empty (exported or from >${_ROOT}/.env<)" >&2
 
     return 1
   fi

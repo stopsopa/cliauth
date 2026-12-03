@@ -44,7 +44,8 @@ auth.sh "<suffix>" [--browser <name|path>] [--html] [--json <field> ... | --map 
 - `<suffix>` - required, what goes after `/auth.html`, has to start with `?` or `#`.
   Convention: `?p=<project>&s=<script>` (see "Binding with Bitwarden").
 - url of the page: `${CLIAUTH_SCHEMA}://${CLIAUTH_HOSTNAME}[:${CLIAUTH_PORT}]/auth.html<suffix>`.
-  `CLIAUTH_*` come from `.env` of the project (through `bash/exportsource.sh`), variables already exported win.
+  `CLIAUTH_*` come from `.env` in the root of the project (through `bash/exportsource.sh`), variables already exported win.
+  `.env` is optional: without it the variables have to be exported.
   Port is skipped when empty or default for the schema.
 - `--browser` or env var `BROWSER`: macOS application name or `*.app` path (`open -a`), linux/windows binary.
 - `--html`: html from stdin is shown above the fields, its `<script>` tags are executed.

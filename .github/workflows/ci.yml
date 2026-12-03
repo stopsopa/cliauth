@@ -1,0 +1,143 @@
+name: CI & Release
+
+# The only workflow of this repository, one run per push:
+#
+#   every push, every PR          test -> build
+#   push of a semver tag (v1.2.3) ... and then: release   (GitHub Release)
+#
+# The tag is pushed by tag.sh (xx publish). Nothing is published when tests fail.
+#
+# Everything the jobs do is a script of this repository, the same ones are used locally:
+#   test     /bin/bash test.sh                 xx test
+#   build    /bin/bash bash/dist.sh            xx dist
+#   release  /bin/bash bash/release_notes.sh   xx "release notes preview"
+
+on:
+  push:
+    branches: ["**"]
+    # only semver tags (what tag.sh creates), any other tag starts nothing
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+  workflow_dispatch:
+
+# nothing by default, every job asks for what it needs
+permissions:
+  contents: read
+
+# Every job is stopped after a few minutes: a run can never burn more than that per job,
+# whatever hangs. A newer push to the same branch cancels the run of the older one.
+# Tags are never cancelled: each one is a release.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  test:
+    name: Test (go, web, auth)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # the program has no dependencies (no go.sum): nothing to cache
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+
+      # tests of go/web/ (js) and auth/ (typescript executed directly by node: 22.18+). No npm install.
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      # go vet + go test, node --test go/web, bash -n + node --test auth
+      - name: Run all tests
+        timeout-minutes: 7
+        run: /bin/bash test.sh
+
+      # the binary of this machine really starts
+      - name: Compile and run
+        run: |
+          BIN="go/$(/bin/bash go/compile.sh)"
+          "${BIN}" --version
+          "${BIN}" --help
+
+  build:
+    name: Build release files
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+
+      # Version is embedded only when a tag is built. Everything else is "dev".
+      # All platforms + cliauth-web.tar.gz + SHA256SUMS.txt, see the top of bash/dist.sh
+      - name: Build binaries of all platforms and the archive of the landing page
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          VERSION="dev"
+          if [ "${REF_TYPE}" = "tag" ]; then
+            VERSION="${REF_NAME}"
+          fi
+          /bin/bash bash/dist.sh "${VERSION}" dist
+          cat dist/SHA256SUMS.txt
+          ./dist/cliauth-linux-x64 --version
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  release:
+    name: Publish Release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      # needed for changelog.md and bash/release_notes.sh
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download release files
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      # the checksums are the ones of the build job: verified here, after the transfer between the jobs
+      - name: Verify checksums and prepare release notes
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          /bin/bash bash/release_notes.sh "${REF_NAME}" "${REPOSITORY}" dist > release_notes.md
+          cat release_notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
+          draft: false
+          body_path: release_notes.md
+          files: |
+            dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

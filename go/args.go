@@ -34,7 +34,7 @@ type Args struct {
 	// seconds to wait for the values
 	Timeout int
 	// port of the listener, 0 = free port picked by the system
-	Port int
+	Port    int
 	Help    bool
 	Version bool
 }

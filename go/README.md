@@ -13,6 +13,8 @@ Go port of `bash/auth` from https://github.com/stopsopa/stopsopa.github.io
 
 ## Setup
 
+Released binaries and the archive of the page: [README.md → Install](../README.md#install) in the root of the repository.
+
 1. binary `cliauth` in `PATH` (`/bin/bash compile.sh` builds `bin/<arch>/cliauth`)
 2. directory `web/` deployed on any static hosting, the page available as `<server>/auth.html`
 3. env vars pointing to that server - the whole configuration of the tool:
@@ -139,22 +141,9 @@ Listener: CORS only for the origin of the landing page, answers Private Network 
 - the page has no dependency on `/public/preprocessed.js`; its modules are plain js next to it (no transpilation)
 - vanilla-tabs and `<ace-editor>` of the generator are loaded from cdn (the form for `cliauth` doesn't need them)
 
-## Development
+## Development, release
 
-`xx` (https://github.com/stopsopa/xx) menu: `xx.ts`. The same without it:
-
-| xx                      | script                              | what                                           |
-| ----------------------- | ----------------------------------- | ---------------------------------------------- |
-| `xx compile [version]`  | `/bin/bash compile.sh [version]`    | `bin/<arch>/cliauth`                           |
-| `xx test`               | `/bin/bash test.sh`                 | go vet + go test + node --test web/            |
-| `xx "test go"`          | `/bin/bash test.sh go`              |                                                |
-| `xx "test web"`         | `/bin/bash test.sh web`             | needs node, no npm install                     |
-| `xx "serve web"`        | `python3 -m http.server ...`        | `web/` on http://localhost:4339                |
-| `xx "example json"`     | `/bin/bash examples/json.sh`        | compile + demo                                 |
-| `xx "example env_vars"` | `/bin/bash examples/env_vars.sh`    | compile + demo                                 |
-| `xx publish`            | `/bin/bash tag.sh [patch\|minor\|major]` | next version tag created and pushed       |
-
-Needs: go 1.21+. Node 20+ only for the tests of `web/`.
+In the root of the repository: [README.md](../README.md#development) (`xx` menu, tests, github actions, how a release is made).
 
 ```
 main.go  args.go  url.go  server.go  terminal.go  output.go     the program (package main), *_test.go next to them
@@ -162,18 +151,8 @@ web/auth.html                                                   landing page + g
 web/toBitwarden.js  web/lib/queryParams.js  web/lib/snippet.js  logic of the generator, *.test.js next to them
 examples/                                                       baseline scripts
 bash/detect_arch.sh                                             arm64 | x64
-compile.sh  test.sh  tag.sh  xx.ts
-package.json                                                    only "type": "module" for node --test
+compile.sh  test.sh                                             build and tests of this directory
 ```
 
-## Release
-
-`tag.sh` creates and pushes the next version tag (section `## <tag>` in `changelog.md` first).
-Building and publishing binaries from the pushed tag (github actions) is not set up yet. Until then:
-
-```bash
-/bin/bash compile.sh v1.2.3
-GOOS=linux GOARCH=amd64 /bin/bash compile.sh v1.2.3
-```
-
-To deploy the page: publish the content of `web/` (the `*.test.js` files are not needed there).
+Needs: go 1.21+. Node 20+ only for the tests of `web/`
+(`../package.json` only says `"type": "module"` for them, there is nothing to install).

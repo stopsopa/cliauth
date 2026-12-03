@@ -1,6 +1,6 @@
-# Creates and pushes the next version tag. The tag is the version of the release
-# (the workflow building and publishing the release from a pushed tag is not set up yet -
-# see "Release" in README.md; until then build with: /bin/bash compile.sh <tag>).
+# Creates and pushes the next version tag. The tag is the version of the release:
+# the pushed tag starts .github/workflows/ci.yml which tests, builds and publishes the GitHub release
+# (see "Release" in README.md).
 #
 #   /bin/bash tag.sh           asks: patch / minor / major
 #   /bin/bash tag.sh patch     x.y.Z+1

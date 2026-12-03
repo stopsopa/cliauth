@@ -133,7 +133,8 @@ func TestListenerDeliversJSON(t *testing.T) {
 		}
 
 		// fallback path: the response sends the browser back to the page with #delivered
-		if !strings.Contains(body2, `location.replace("https://example.com/auth.html?p=a&s=b#delivered")`) {
+		// json.Marshal writes & as \u0026 (so nothing of the url can end the <script> tag), for js it is the same string
+		if !strings.Contains(body2, `location.replace("https://example.com/auth.html?p=a\u0026s=b#delivered")`) {
 			return fmt.Errorf("POST: body without redirect to #delivered: >%s<", body2)
 		}
 
