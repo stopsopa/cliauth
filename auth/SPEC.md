@@ -215,7 +215,8 @@ Instead of the form it shows the generator:
    - name of an extra field is corrected while typing: whitespaces -> `_`, then everything what is not
      `a-z A-Z 0-9 _` is removed. Env var is derived from it immediately (name in upper case),
      unless the user typed own env var (different than derived from the previous name) - then it is left alone.
-3. under the tabs: `<ace-editor>` (read only) with ready to paste snippet
+3. inside of each tab (in `go/web/auth.html`; each tab is complete on its own: fields, problems with them,
+   its own editor and its own copy button - the two snippets are different content): `<ace-editor>` (read only) with ready to paste snippet
    `source "${_DIR}/auth.sh" "<query>" --html --map ... <<EEE` or `... --json ... <<EEE`, with copy button.
    `"${@}"` is not passed to auth.sh in the snippet: arguments of the calling script are not arguments of auth.sh.
    The snippet starts with a comment with the current url of the generator (the same as at the top of the page),

@@ -129,8 +129,13 @@ export default function snippet(state) {
 
   const query = state.query || "?p=<project>&s=<script>";
 
-  // url alone in its line: easy to copy, nothing to cut off
-  const head = state.url ? ["# generated with (open to change it):", `# ${state.url}`] : [];
+  const head = [
+    // at the very top: the script stops on the first failed command, not only where "|| exit 1" is written
+    "set -e",
+    "",
+    // url alone in its line: easy to copy, nothing to cut off
+    ...(state.url ? ["# generated with (open to change it):", `# ${state.url}`] : []),
+  ];
 
   const htmlHead = [
     '<script src="https://stopsopa.github.io/alert-webcomponent/alert-box.js"></script>',

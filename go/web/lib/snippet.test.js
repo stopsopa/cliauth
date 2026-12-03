@@ -93,7 +93,7 @@ describe("snippet", () => {
     // the call: stdout captured, heredoc attached to the group, failure stops the script
     assert.ok(
       text.startsWith(
-        `{ CLIAUTH_EXPORTS="$(cliauth "${QUERY}" --html --export --map username MY_USER password PASSWORD extra_data EXTRA_DATA)"; } <<EEE || exit 1\n`
+        `set -e\n\n{ CLIAUTH_EXPORTS="$(cliauth "${QUERY}" --html --export --map username MY_USER password PASSWORD extra_data EXTRA_DATA)"; } <<EEE || exit 1\n`
       )
     );
 
@@ -114,7 +114,7 @@ describe("snippet", () => {
   it("mode json: list of the fields, env vars ignored", () => {
     const text = snippet({ ...base, mode: "json", username: false, fields: [{ name: "extra_data", env: "IGNORED" }] });
 
-    assert.ok(text.startsWith(`{ JSON_STDOUT="$(cliauth "${QUERY}" --html --json password extra_data)"; } <<EEE || exit 1\n`));
+    assert.ok(text.startsWith(`set -e\n\n{ JSON_STDOUT="$(cliauth "${QUERY}" --html --json password extra_data)"; } <<EEE || exit 1\n`));
 
     assert.ok(text.includes('# from here: ${JSON_STDOUT} = {"password":"...","extra_data":"..."}'));
 
@@ -138,9 +138,17 @@ describe("snippet", () => {
   it("url of the generator is added as a comment, only when given", () => {
     const url = "https://stopsopa.github.io/auth.html?project=github.com/a/b&fields=abc:ABC";
 
-    assert.ok(snippet({ ...base, url }).startsWith(`# generated with (open to change it):\n# ${url}\n{ CLIAUTH_EXPORTS=`));
+    assert.ok(snippet({ ...base, url }).startsWith(`set -e\n\n# generated with (open to change it):\n# ${url}\n{ CLIAUTH_EXPORTS=`));
 
     assert.ok(!snippet(base).includes("generated with"));
+  });
+
+  it("set -e is the first line of both snippets, with and without the url", () => {
+    for (const mode of ["map", "json"]) {
+      assert.ok(snippet({ ...base, mode }).startsWith("set -e\n\n"));
+
+      assert.ok(snippet({ ...base, mode, url: "https://example.com/auth.html" }).startsWith("set -e\n\n# generated with"));
+    }
   });
 
   it("query not defined yet: placeholder", () => {

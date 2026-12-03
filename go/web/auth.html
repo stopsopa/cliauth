@@ -195,6 +195,16 @@
           > .checkbox-wrapper {
             padding-top: 7px;
           }
+
+          /*
+            Rows username / password: the same height in both tabs. In the tab "env vars" the row has an input
+            on the right (34px + the gap below every field), in the tab "json" only the checkbox, which is lower -
+            without this the rows jump when switching the tabs.
+          */
+          &:has(> .checkbox-wrapper) {
+            min-height: calc(34px + var(--gcp-css-field-gap));
+            box-sizing: border-box;
+          }
         }
 
         [data-vanilla-tabs] {
@@ -205,8 +215,9 @@
           }
         }
 
+        /* inside of each tab: the editor with the snippet of that tab */
         .auth_snippet {
-          margin-bottom: 12px;
+          margin: 12px 0;
         }
       }
 
@@ -780,7 +791,7 @@
       GENERATOR - from top to bottom:
         1. project + script                  -> regex for Bitwarden + name of the login item (./toBitwarden.js)
         2. tabs: env vars (--map) / json (--json) - definition of the fields, rendered by the module script
-        3. ready to paste bash snippet in <ace-editor>   (./lib/snippet.js)
+        3. in each tab: ready to paste bash snippet of that mode in its own <ace-editor>   (./lib/snippet.js)
       Everything typed here is kept in the query string of this page (./lib/generatorState.js).
     -->
     <form class="gcp-css auth_bitwarden" hidden data-testid="bitwarden-form">
@@ -870,26 +881,45 @@
         <a data-testid="generator-manual-link"></a>
       </p>
 
-      <!-- content of both panels is rendered by the module script at the end of <body> -->
+      <!-- problems with project / script (common for both tabs), and "can't load the modules" -->
+      <p class="auth_error" hidden data-testid="generator-error"></p>
+
+      <!--
+        Each tab is complete on its own: definition of the fields (rendered by the module script at the end
+        of <body>), problems with them, the snippet for that mode in its own <ace-editor> and its "Copy" button.
+        The two editors show different snippets (--map / --json), they only happen to be the same component.
+      -->
       <div data-vanilla-tabs data-testid="generator-tabs">
         <div data-buttons>
           <span data-testid="generator-tab-map">env vars (--map)</span>
           <span data-testid="generator-tab-json">json (--json)</span>
         </div>
         <div data-tabs>
-          <div data-testid="generator-panel-map"></div>
-          <div data-testid="generator-panel-json"></div>
+          <div data-testid="generator-panel-map">
+            <div data-testid="generator-fields-map"></div>
+
+            <p class="auth_error" hidden data-testid="generator-error-map"></p>
+
+            <!-- no-gcp-css: internals of the editor are not a form to style -->
+            <div class="no-gcp-css auth_snippet">
+              <ace-editor id="generator-snippet-map" lang="sh" readonly data-testid="generator-snippet-map"></ace-editor>
+            </div>
+
+            <button type="button" data-testid="generator-snippet-copy-map">Copy snippet</button>
+          </div>
+          <div data-testid="generator-panel-json">
+            <div data-testid="generator-fields-json"></div>
+
+            <p class="auth_error" hidden data-testid="generator-error-json"></p>
+
+            <div class="no-gcp-css auth_snippet">
+              <ace-editor id="generator-snippet-json" lang="sh" readonly data-testid="generator-snippet-json"></ace-editor>
+            </div>
+
+            <button type="button" data-testid="generator-snippet-copy-json">Copy snippet</button>
+          </div>
         </div>
       </div>
-
-      <p class="auth_error" hidden data-testid="generator-error"></p>
-
-      <!-- no-gcp-css: internals of the editor are not a form to style -->
-      <div class="no-gcp-css auth_snippet">
-        <ace-editor id="generator-snippet" lang="sh" readonly data-testid="generator-snippet"></ace-editor>
-      </div>
-
-      <button type="button" data-testid="generator-snippet-copy">Copy snippet</button>
     </form>
     <script>
       const form = document.querySelector('[data-testid="auth-form"]');
@@ -1265,12 +1295,10 @@
 
           const query = $("generator-query");
 
-          const editor = $("generator-snippet");
-
           const tabs = $("generator-tabs");
 
-          // the snippet currently shown in the editor, kept here to not read it back from the web component
-          let snippet = "";
+          // the snippet currently shown in the editor of each tab, kept here to not read it back from the web component
+          const snippets = { map: "", json: "" };
 
           /**
            * State of the generator = query string of this page.
@@ -1315,13 +1343,37 @@
 
             $("generator-query-copy").disabled = generated.query === "";
 
-            const { list, errors } = collect(state);
-
-            messages.push(...errors);
-
+            // problems with project / script: common for both tabs
             error.textContent = messages.join(" | ");
 
             error.hidden = messages.length === 0;
+
+            /**
+             * Each tab on its own: problems with the fields of that mode and its snippet in its own editor.
+             * Both are always up to date, also the tab which is not visible now.
+             */
+            for (const mode of ["map", "json"]) {
+              const problems = collect({ ...state, mode }).errors;
+
+              const panelError = $(`generator-error-${mode}`);
+
+              panelError.textContent = problems.join(" | ");
+
+              panelError.hidden = problems.length === 0;
+
+              // url of this page with this tab active - as a comment in the snippet, to come back here later
+              const search = generatorState.apply(location.search, { mode }).toString();
+
+              const url = location.origin + location.pathname + (search ? `?${search}` : "") + location.hash;
+
+              snippets[mode] = buildSnippet({ ...state, mode, query: generated.query, url });
+
+              // assigning .value is safe also before the web component is initialized (hidden tab: when it gets shown)
+              $(`generator-snippet-${mode}`).value = snippets[mode];
+            }
+
+            // fields of the active tab, for what is common: the link below and the list of custom fields
+            const { list, errors } = collect(state);
 
             // link to this page in MANUAL MODE: only when everything needed to build it is valid
             {
@@ -1345,12 +1397,6 @@
                 .map((field) => field.name)
                 .filter((name) => name !== "username" && name !== "password")
                 .join(", ") || "none";
-
-            // url: the same as at the top of the page - as a comment in the snippet, to come back here later
-            snippet = buildSnippet({ ...state, query: generated.query, url: location.href });
-
-            // assigning .value is safe also before the web component is initialized
-            editor.value = snippet;
           };
 
           /**
@@ -1560,7 +1606,7 @@
               })
             );
 
-            $(`generator-panel-${mode}`).replaceChildren(...rows);
+            $(`generator-fields-${mode}`).replaceChildren(...rows);
           };
 
           // changes the label of the button for a moment after copying
@@ -1588,7 +1634,9 @@
 
           bindCopy("generator-query-copy", () => query.value);
 
-          bindCopy("generator-snippet-copy", () => snippet);
+          bindCopy("generator-snippet-copy-map", () => snippets.map);
+
+          bindCopy("generator-snippet-copy-json", () => snippets.json);
 
           project.value = state.project;
 
