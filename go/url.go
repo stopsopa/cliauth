@@ -132,6 +132,28 @@ func deliveredURL(base string, suffix string) string {
 	return base + "/auth.html" + query + "#delivered"
 }
 
+// characters with a meaning in a regular expression, the same set as in web/toBitwarden.js (SPECIAL)
+var regexSpecial = regexp.MustCompile(`[.*+?^${}()|[\]\\]`)
+
+// itemRegex is the regular expression for the field "URI" of the login item in Bitwarden
+// (match detection "Regular expression") matching the query of the suffix on any server:
+//
+//	"?p=github.com/a/b&s=x.sh#own"  ->  .*[?&]p=github\.com/a/b&s=x\.sh([&#].*)?$
+//
+// The same result as toRegex() of web/toBitwarden.js, which the generator shows.
+func itemRegex(suffix string) string {
+	query, _ := splitSuffix(suffix)
+
+	// ? from the beginning, & from the beginning and from the end are not part of any parameter
+	query = strings.Trim(strings.TrimPrefix(query, "?"), "&")
+
+	if query == "" {
+		return "(no query string in the url)"
+	}
+
+	return ".*[?&]" + regexSpecial.ReplaceAllString(query, `\$0`) + "([&#].*)?$"
+}
+
 // itemName is the query string of the suffix - by convention the name of the login item in Bitwarden.
 func itemName(suffix string) string {
 	query, _ := splitSuffix(suffix)

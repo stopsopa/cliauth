@@ -102,6 +102,8 @@ For pure terminal environment (ssh, server without a browser). Only the exact va
      It opens the page in manual mode (see "Manual mode of auth.html")
    - the name of the login item in Bitwarden = query string of that url (`?p=...&s=...`),
      to find the values in the password manager manually
+   - the regular expression for the field "URI" of that login item (`toRegex()` of `toBitwarden.ts`,
+     the same one the generator shows) - everything needed to create the item when it doesn't exist yet
 3. the fields are asked one by one, in the order given to `--json` / `--map` (default mode: `password`).
    Input is read from `/dev/tty`, not from stdin - so it works inside `$(...)`, in sourced mode and with `--html`
    heredoc. Field with `pass`, `secret` or `token` in the name is not echoed.
@@ -118,8 +120,14 @@ CLIAUTH_NO_BROWSER=true /bin/bash auth/env_vars.sh
 
 auth.ts: CLIAUTH_NO_BROWSER=true - terminal mode: no listener, no browser
 
-  url (would be opened in the browser):  https://stopsopa.github.io/auth.html?p=github.com/stopsopa/stopsopa.github.io&s=scripts/secureenv.sh
-  name of the login item in Bitwarden:   ?p=github.com/stopsopa/stopsopa.github.io&s=scripts/secureenv.sh
+  open this url in any browser with Bitwarden (also on another machine): it shows the fields below,
+  Bitwarden fills them in and each value has a "Copy" button - nothing is sent anywhere from that page
+
+    https://stopsopa.github.io/cliauth/auth.html?p=github.com/stopsopa/stopsopa.github.io&s=scripts/secureenv.sh#manual.username,password
+
+  login item in Bitwarden:
+    name:                             ?p=github.com/stopsopa/stopsopa.github.io&s=scripts/secureenv.sh
+    URI (match: Regular expression):  .*[?&]p=github\.com/stopsopa/stopsopa\.github\.io&s=scripts/secureenv\.sh([&#].*)?$
 
   provide the values (Ctrl+C to cancel):
 

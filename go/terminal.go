@@ -21,7 +21,7 @@ import (
 // Input is the terminal itself (/dev/tty), not stdin: stdin might be the html for --html or a pipe
 // and stdout is usually captured by $(...). Where there is no /dev/tty (windows, no terminal at all)
 // stdin is used - then typed secrets are echoed.
-func runTerminal(a Args, page string, item string, stderr io.Writer) ([]string, error) {
+func runTerminal(a Args, page string, item string, regex string, stderr io.Writer) ([]string, error) {
 	var input io.Reader = os.Stdin
 
 	setEcho := func(on bool) {}
@@ -76,11 +76,13 @@ cliauth: CLIAUTH_NO_BROWSER=true - terminal mode: no listener, no browser
 
     %s
 
-  name of the login item in Bitwarden:   %s
+  login item in Bitwarden:
+    name:                             %s
+    URI (match: Regular expression):  %s
 
   provide the values (Ctrl+C to cancel):
 
-`, page, item)
+`, page, item, regex)
 
 	values, err := askFields(a, bufio.NewReader(input), stderr, setEcho)
 

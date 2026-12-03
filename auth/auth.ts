@@ -74,6 +74,8 @@ import tty from "node:tty";
 import readline from "node:readline";
 import { Writable } from "node:stream";
 
+import { toRegex } from "./toBitwarden.ts";
+
 type Mode = "plain" | "json" | "map";
 
 type Args = {
@@ -364,6 +366,15 @@ const terminal = async (): Promise<void> => {
 
   const item: string = queryIndex === -1 ? "(no query string in the url)" : withoutHash.slice(queryIndex);
 
+  // the same regular expression the generator shows (toBitwarden.ts)
+  let regex: string = "(no query string in the url)";
+
+  try {
+    regex = toRegex(target);
+  } catch {
+    // no query in the url: nothing to match by
+  }
+
   // <page><query>#manual.<field>,<field>[/<own hash>] - MANUAL MODE of auth.html: the fields with "Copy" buttons,
   // nothing is sent anywhere. Without that hash the page would not know which fields are asked for.
   const ownHashIndex: number = target.indexOf("#");
@@ -380,7 +391,9 @@ const terminal = async (): Promise<void> => {
       "",
       `    ${manual}`,
       "",
-      `  name of the login item in Bitwarden:   ${item}`,
+      "  login item in Bitwarden:",
+      `    name:                             ${item}`,
+      `    URI (match: Regular expression):  ${regex}`,
       "",
       "  provide the values (Ctrl+C to cancel):",
       "",

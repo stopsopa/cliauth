@@ -38,6 +38,8 @@ var version = "dev"
 
 const usage = `cliauth - values from the password manager in the browser delivered to a cli script
 
+Homepage: https://github.com/stopsopa/cliauth
+
 Usage:
   cliauth "<suffix>" [--browser <name>] [--html] [--timeout <sec>] [--port <port>]
                      [--json <field> ... | [--export] --map <field> <ENV> ...]
@@ -84,7 +86,7 @@ Examples:
   CLIAUTH_EXPORTS="$(cliauth "?p=github.com/me/project&s=deploy.sh" --export --map username MY_USER password MY_PASS)" || exit 1
   eval "${CLIAUTH_EXPORTS}"
 
-More (html above the form, generator of snippets): README.md
+More (html above the form, generator of snippets): https://github.com/stopsopa/cliauth
 
 Exit codes: 0 - values printed, 1 - error, timeout or cancelled
 `
@@ -146,7 +148,7 @@ func run(argv []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, get
 	var values []string
 
 	if getenv("CLIAUTH_NO_BROWSER") == "true" {
-		values, err = runTerminal(a, manualURL(base, a.Suffix, a.Fields), itemName(a.Suffix), stderr)
+		values, err = runTerminal(a, manualURL(base, a.Suffix, a.Fields), itemName(a.Suffix), itemRegex(a.Suffix), stderr)
 	} else {
 		// html to show on the page above the fields - the page fetches it from the listener
 		html := ""

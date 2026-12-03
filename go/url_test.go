@@ -156,6 +156,22 @@ func TestPageDeliveredAndItem(t *testing.T) {
 		t.Errorf("manualURL with own hash: got >%s<", got)
 	}
 
+	// the same cases as in web/toBitwarden.test.js (toRegex)
+	for suffix, want := range map[string]string{
+		"?p=github.com/stopsopa/stopsopa.github.io&s=scripts/secureenv.sh": `.*[?&]p=github\.com/stopsopa/stopsopa\.github\.io&s=scripts/secureenv\.sh([&#].*)?$`,
+		"?a=b&c=d":         `.*[?&]a=b&c=d([&#].*)?$`,
+		"?a=b#some_hash":   `.*[?&]a=b([&#].*)?$`,
+		"?a=b#hash?c=d":    `.*[?&]a=b([&#].*)?$`,
+		"?&a=b&c=d&&":      `.*[?&]a=b&c=d([&#].*)?$`,
+		"?a=(b)*[c]+^$|\\": `.*[?&]a=\(b\)\*\[c\]\+\^\$\|\\([&#].*)?$`,
+		"#only_hash":       "(no query string in the url)",
+		"?":                "(no query string in the url)",
+	} {
+		if got := itemRegex(suffix); got != want {
+			t.Errorf("itemRegex(%s): got >%s< want >%s<", suffix, got, want)
+		}
+	}
+
 	if got := itemName("?p=github.com/a/b&s=x.sh#own"); got != "?p=github.com/a/b&s=x.sh" {
 		t.Errorf("itemName: got >%s<", got)
 	}

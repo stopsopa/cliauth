@@ -162,7 +162,7 @@ The page opened by `cliauth` has a small link "generator" at the bottom, prepopu
 ## Terminal mode: `CLIAUTH_NO_BROWSER=true`
 
 For pure terminal environment (ssh, no browser). No listener, no browser. On stderr it prints the name of the
-login item in Bitwarden and a url to open by hand in any browser with Bitwarden (also on another machine):
+login item in Bitwarden, the regular expression for its field "URI", and a url to open by hand in any browser with Bitwarden (also on another machine):
 
 ```
 https://stopsopa.github.io/cliauth/auth.html?p=github.com/me/project&s=deploy.sh#manual.username,password
