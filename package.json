@@ -1,0 +1,6 @@
+{
+  "name": "cliauth",
+  "private": true,
+  "description": "Only for node: marks web/*.js as ES modules (tests: node --test). No dependencies, nothing to install.",
+  "type": "module"
+}

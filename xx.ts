@@ -1,0 +1,192 @@
+// github edit  : https://github.com/stopsopa/xx/edit/main/templates/xx.ts
+
+// in order to run any xx command with custom export env var:
+// (shopt -s expand_aliases; export ENVFILE=.env.ci; xx "docker up")
+
+// 🚀 -
+// ✅ -
+// ⚙️  -
+// 🗑️  -
+// 🛑 -
+// to call other xx commands from inside any xx command use:
+//    shopt -s expand_aliases && source ~/.bashrc
+// after that just do:
+//   xx <command_name>
+const S = "\\";
+const GRAY = "\x1b[38;5;244m",
+  BLACK = "\x1b[30m",
+  RED = "\x1b[31m",
+  GREEN = "\x1b[32m",
+  YELLOW = "\x1b[33m",
+  BLUE = "\x1b[34m",
+  MAGENTA = "\x1b[35m",
+  CYAN = "\x1b[36m",
+  WHITE = "\x1b[37m",
+  BOLD = "\x1b[1m",
+  REVERSE = "\x1b[7m",
+  RESET = "\x1b[0m";
+
+const enter = `printf '\n${GREEN}Press Enter to continue (any other key exits)...${RESET}\n';old=$(stty -g);stty -icanon -echo
+IFS= read -r -n1 k 2>/dev/null||IFS= read -r k;stty "$old"
+[ -n "$k" ]&&exit 0;`;
+
+const esc = `printf '\n${GREEN}Press any key to continue (Esc to exit)...${RESET}\n';old=$(stty -g);stty -icanon -echo
+IFS= read -r -n1 k 2>/dev/null||IFS= read -r k;stty "$old"
+[ "$k" = "$(printf '\\033')" ]&&exit 0;`;
+
+type Command = {
+  // required. Shell script, written to xx_generated.sh and executed with /bin/bash
+  command: string;
+  // default: name of the command. Shown under the menu for the selected row
+  description?: string;
+  // default: false = run straight away
+  // true = ask "Run command?" first (XX_CONFIRM=false skips the question)
+  confirm?: boolean;
+  // default: false = executed with /bin/bash as a separate process
+  // true = sourced in the current shell (cd, export, source venv/bin/activate stay after it ends)
+  source?: boolean;
+  // default: 0. Lower goes first: negative = top, positive = bottom
+  // commands with the same order stay in the order of this file
+  order?: number;
+};
+
+type Commands = Record<string, Command>;
+
+type Ctx = {
+  // arguments given after the name of the command: xx <name> [args]
+  args: string[];
+  // directory xx was called in. The script of the command is executed there,
+  // also when this file lives somewhere else (xx --config <path>, XX_CONFIG)
+  cwd: string;
+  // absolute path of this file
+  configPath: string;
+  // absolute path of the directory of this file, to reach files living next to it:
+  //   command: `/bin/bash "${ctx.configDir}/xx/tool.sh" "\${@}"`
+  configDir: string;
+};
+
+export default (setup: Commands, ctx: Ctx): Commands => {
+  return {
+    help: {
+      command: `
+set -e
+
+cat <<EEE
+
+  🐙 GitHub: $(git ls-remote --get-url origin | awk '{\$1=\$1};1' | tr -d '\\n' | sed -E 's/git@github\\.com:([^/]+)\\/(.+)\\.git/https:\\/\\/github.com\\/\\1\\/\\2/g')
+
+  cliauth: values from the password manager (Bitwarden) in the browser delivered to a cli script.
+  A Go program without dependencies: *.go, web/ (static landing page + generator), examples/, see README.md
+
+  xx compile               build bin/<arch>/cliauth          (optional argument: version, e.g. xx compile v1.2.3)
+  xx test                  go vet + go test + node --test web/
+  xx "test go"             only go
+  xx "test web"            only web/ (needs node, no npm install)
+  xx "serve web"           serve web/ on http://localhost:4339 for local development of the page
+  xx "example json"        compile + examples/json.sh
+  xx "example env_vars"    compile + examples/env_vars.sh
+  xx publish               new tag (patch / minor / major) pushed
+                           (before it: section "## <new tag>" in changelog.md)
+
+  env vars of the tool (all of them):
+    CLIAUTH_SCHEMA  CLIAUTH_HOSTNAME  CLIAUTH_PORT     where web/auth.html is deployed
+    CLIAUTH_NO_BROWSER=true                            terminal mode
+
+EEE
+`,
+      description: `what is this repository and what can be run here`,
+      source: false,
+      confirm: false,
+    },
+    [`compile`]: {
+      command: `
+set -e
+
+/bin/bash compile.sh "\${@}"
+`,
+      description: `build the cliauth binary for this machine: bin/<arch>/cliauth. Optional argument: version reported by the binary (default: dev), e.g. xx compile v1.2.3`,
+      confirm: false,
+    },
+    [`test`]: {
+      command: `
+set -e
+
+/bin/bash test.sh
+`,
+      description: `all tests: go vet + go test (arguments, url, output, the listener, terminal mode) + node --test web/ (logic of the generator)`,
+      confirm: false,
+    },
+    [`test go`]: {
+      command: `
+set -e
+
+/bin/bash test.sh go
+`,
+      description: `only go vet + go test`,
+      confirm: false,
+    },
+    [`test web`]: {
+      command: `
+set -e
+
+/bin/bash test.sh web
+`,
+      description: `only node --test of web/*.test.js and web/lib/*.test.js (needs node, no npm install)`,
+      confirm: false,
+    },
+    [`serve web`]: {
+      command: `
+set -e
+
+cat <<EEE
+
+  serving web/ on http://localhost:4339/auth.html (Ctrl+C to stop)
+
+  in another terminal point cliauth to it:
+
+    export CLIAUTH_SCHEMA="http"
+    export CLIAUTH_HOSTNAME="localhost"
+    export CLIAUTH_PORT="4339"
+
+  generator: http://localhost:4339/auth.html
+
+EEE
+
+python3 -m http.server 4339 --bind 127.0.0.1 --directory web
+`,
+      description: `serve web/ (landing page + generator) on http://localhost:4339 with python3, for local development of the page`,
+      confirm: false,
+    },
+    [`example json`]: {
+      command: `
+set -e
+
+/bin/bash compile.sh
+
+/bin/bash examples/json.sh "\${@}"
+`,
+      description: `compile + examples/json.sh: demo of cliauth --json (asks which server to use and if terminal mode). Optional arguments are passed to cliauth, e.g. xx "example json" --browser Firefox`,
+      confirm: false,
+    },
+    [`example env_vars`]: {
+      command: `
+set -e
+
+/bin/bash compile.sh
+
+/bin/bash examples/env_vars.sh "\${@}"
+`,
+      description: `compile + examples/env_vars.sh: demo of cliauth --export --map (asks which server to use and if terminal mode). Optional arguments are passed to cliauth, e.g. xx "example env_vars" --browser Firefox`,
+      confirm: false,
+    },
+    [`publish`]: {
+      command: `
+set -e
+/bin/bash tag.sh "\$@"
+`,
+      description: `create and push new tag (choose patch / minor / major, or: xx publish patch). Building of the release from the tag is not set up yet, see "Release" in README.md`,
+      confirm: true,
+    },
+    ...setup,
+  };
+};

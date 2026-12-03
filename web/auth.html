@@ -1,0 +1,1500 @@
+<!DOCTYPE html>
+<!--
+  Static landing page of cliauth - no backend needed, deploy the whole directory web/ anywhere
+  (github pages, any static hosting) and point cliauth to it with CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME, CLIAUTH_PORT.
+  The page has to be available as <server>/auth.html
+
+  cliauth opens this page as:   <url>[?<query>]#<port>.<state>.<field>,<field>,...[/<own hash>]
+    port     - port of the temporary listener started by cliauth on 127.0.0.1
+    state    - one-time secret, the listener rejects requests without it
+    fields   - names of the inputs to create (a-z A-Z 0-9 _), e.g. username,password,extra_data
+    query, own hash - from the first argument of cliauth ("?query#hash"), after loading the address bar
+               shows <url>?<query>#<own hash>
+
+  The page builds regular form with these inputs (so password manager extension can autofill it)
+  and on submit sends it with fetch() POST to http://127.0.0.1:<port>/
+  then runs onDelivered() (see below in the script) which closes the tab.
+  When the browser blocks that fetch it falls back to plain form POST (top level navigation - no CORS involved).
+
+  Optional html passed to cliauth through stdin (--html) is fetched from
+  http://127.0.0.1:<port>/html?state=<state> and shown above the fields.
+
+  GET http://127.0.0.1:<port>/wait?state=<state> is kept open: its end means that cliauth is gone
+  (Ctrl+C, timeout) - then onCancelled() closes the tab. cliauth uses the same connection to notice a closed tab.
+
+  DIRECT MODE (generator): the page opened without #<port>.<state>.<fields> - by a human, not by cliauth.
+  Instead of the form it shows the generator: project + script -> regex for Bitwarden, name of the login item
+  and ready to paste bash snippet (tabs: --map / --json). State of the generator is kept in the query string.
+  Logic: ./toBitwarden.js, ./lib/queryParams.js, ./lib/snippet.js (plain ES modules next to this file, tests next to them).
+  Only this mode uses external files (cdn): vanilla-tabs and <ace-editor>.
+
+  Styles: gcp-css (https://stopsopa.github.io/gcp-css/) embedded below on purpose,
+  to keep the form for cliauth self-contained: it works also when the external files above fail to load.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <script>
+      /**
+       * EVENT: called once, after the listener of cliauth confirmed that it received the values
+       * (at this moment the cli already has them and the inputs are removed from the page).
+       * Place for your own logic - add it before window.close().
+       *
+       * It is here, at the top of the file, to be easy to find and modify. It is global function,
+       * called from the submit handler in the script at the end of <body>.
+       *
+       * NOTICE: browser might refuse to close the tab (Firefox allows scripts to close only tabs
+       * opened by scripts) - then the tab stays open with the message "You can close this tab".
+       */
+      async function onDelivered() {
+        document.documentElement.dispatchEvent(
+          // from: https://github.com/stopsopa/os-browser-bridge#close_this_tab-event
+          new CustomEvent("os_browser_bridge", {
+            detail: {
+              event: "close_this_tab",
+            },
+          })
+        );
+
+        window.close();
+      }
+
+      /**
+       * EVENT: called once, when cliauth ended WITHOUT receiving the values: Ctrl+C in the terminal,
+       * timeout, kill (the page watches the listener of cliauth through GET /wait - see the script
+       * at the end of <body>). At this moment the inputs are already removed from the page.
+       * Place for your own logic. By default it does the same as onDelivered(): closes the tab.
+       */
+      async function onCancelled() {
+        await onDelivered();
+      }
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>cliauth</title>
+    <!--
+      Both used only in DIRECT MODE (generator), loaded from cdn:
+        vanilla-tabs - https://github.com/stopsopa/tabs (its js is imported by the module script at the end of <body>)
+        <ace-editor> - web component showing the generated snippet, https://stopsopa.github.io/ace-editor-webcomponent/
+    -->
+    <link rel="stylesheet" href="https://stopsopa.github.io/tabs/skills/vanilla-tabs/vanilla-tabs.css" />
+    <script
+      type="module"
+      src="https://stopsopa.github.io/ace-editor-webcomponent/ace-web-component.js"
+      data-main-ace="https://cdnjs.cloudflare.com/ajax/libs/ace/1.43.3/ace.min.js"
+    ></script>
+    <style>
+      /* gcp-css sets "display" of buttons, which would win with the hidden attribute - keep hidden elements hidden */
+      [hidden] {
+        display: none !important;
+      }
+
+      /* page layout - local styles of this page */
+      body {
+        font-family: sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding-top: 15vh;
+      }
+
+      /* direct mode: the generator is long - no need to push it down */
+      body[data-mode="direct"] {
+        padding-top: 24px;
+      }
+
+      /* html from --html: full width of the page, outside of the form - its content controls its own width */
+      .auth_html {
+        align-self: stretch;
+      }
+
+      /* direct mode: current url of the page + "Copy" button - whole width of the viewport */
+      .auth_url {
+        align-self: stretch;
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        margin: 0 16px var(--gcp-css-field-gap);
+
+        /* one line, never wrapped, scrolled horizontally when too long */
+        > pre {
+          flex: 1 1 0;
+          min-width: 0;
+          margin: 0;
+          padding: 7px 11px;
+          box-sizing: border-box;
+          border: 1px solid var(--gcp-css-border);
+          border-radius: 4px;
+          color: var(--gcp-css-text);
+          font-size: 13px;
+          line-height: 16px;
+          white-space: pre;
+          overflow-x: auto;
+        }
+      }
+
+      /* direct mode: generator (regex for Bitwarden, name of the item, snippet) - wide, urls are long */
+      .auth_bitwarden {
+        width: min(900px, calc(100% - 32px));
+
+        /* readonly input with generated value + its "Copy" button */
+        .auth_copy_row {
+          display: flex;
+          gap: 12px;
+          align-items: flex-start;
+
+          > .input-wrapper {
+            flex: 1 1 0;
+          }
+        }
+
+        /* one field of the generator: [checkbox | name] [env var] [remove] */
+        .auth_row {
+          display: flex;
+          gap: 12px;
+          align-items: flex-start;
+
+          > :is(.input-wrapper, .checkbox-wrapper) {
+            flex: 1 1 0;
+          }
+
+          /* checkbox in the same line as the text of the input next to it */
+          > .checkbox-wrapper {
+            padding-top: 7px;
+          }
+        }
+
+        [data-vanilla-tabs] {
+          margin-bottom: var(--gcp-css-field-gap);
+
+          > [data-tabs] > div {
+            padding: 20px 12px 12px;
+          }
+        }
+
+        .auth_snippet {
+          margin-bottom: 12px;
+        }
+      }
+
+      /* small link to the generator, centered at the bottom of the page opened by cliauth */
+      .auth_generator_link {
+        position: fixed;
+        left: 50%;
+        transform: translateX(-50%);
+        bottom: 8px;
+        font-size: 12px;
+        color: var(--gcp-css-gray-text);
+      }
+
+      .auth_form {
+        width: 320px;
+
+        .auth_error {
+          color: var(--gcp-css-error);
+        }
+      }
+
+      .auth_bitwarden .auth_error {
+        color: var(--gcp-css-error);
+      }
+    </style>
+    <style>
+      /* =============================================================
+         gcp-css - embedded copy of gcp-css.css (GCP-like form styles, no JavaScript needed).
+         Rules are copied without changes. Section not used on this page is left out:
+         links (a). To use it copy this section from the original file.
+
+         How to use it (markup rules, states, variables): https://stopsopa.github.io/gcp-css/
+         Used by: elements inside class="gcp-css" (search this file for "gcp-css", "input-wrapper")
+
+         MARKUP (order of elements matters)
+           <div class="input-wrapper">
+             <input type="text" id="x" placeholder=" " aria-describedby="x-helper" />
+             <label for="x">Label</label>                              <- directly after the control
+             <div class="error" id="x-error">Error message</div>       <- optional
+             <div class="helper-text" id="x-helper">Helper</div>       <- optional
+           </div>
+           - placeholder must not be empty (single space is enough) - label floating depends on it.
+
+           <div class="checkbox-wrapper">
+             <input type="checkbox" id="y" />
+             <label for="y">Label</label>                              <- directly after the input
+           </div>
+         ============================================================= */
+
+      :root {
+        --gcp-css-primary: #1a73e8;
+        --gcp-css-primary-hover: #1765cc;
+        --gcp-css-link: #0c67df;
+        --gcp-css-error: #d93025;
+        --gcp-css-border: #99999b;
+        --gcp-css-text: #3c4043;
+        --gcp-css-gray-text: #5f6368;
+        --gcp-css-bg: #ffffff;
+        --gcp-css-font-size: 16px;
+        --gcp-css-small-font-size: 12px;
+        --gcp-css-field-gap: 19px;
+        --gcp-css-transition: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+      }
+
+      /*
+        Everything below applies from .gcp-css down to the nearest .no-gcp-css
+
+        Inside @scope plain selectors match only what is INSIDE .gcp-css, not .gcp-css element itself.
+        The rule below covers both, so in all rules nested in it:
+           "&" = element with class .gcp-css or any element inside it
+
+        !!! DO NOT REMOVE the second selector of the scope limit ([data-vanilla-tabs] > :not([data-tabs])) !!!
+        It keeps gcp-css away from the row of buttons and arrows of vanilla-tabs (panels stay styled).
+        Full explanation: comment in the original gcp-css.css
+      */
+      @scope (.gcp-css) to (.no-gcp-css, [data-vanilla-tabs] > :not([data-tabs])) {
+        :scope,
+        :scope * {
+          /* -------------------------------------------------------------
+             TEXT
+             ------------------------------------------------------------- */
+          &:is(h2) {
+            font-size: 14px;
+            margin-bottom: 5px;
+            font-weight: 500;
+            color: #202124d4;
+          }
+
+          &:is(p) {
+            font-size: 14px;
+            margin-bottom: 10px;
+            font-weight: 400;
+            margin-top: 0;
+            line-height: 18px;
+            color: rgb(32 33 36 / 77%);
+          }
+
+          /* -------------------------------------------------------------
+             BUTTONS
+             ------------------------------------------------------------- */
+          &:is(input[type="submit"], input[type="button"], input[type="reset"], button) {
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: normal;
+            padding: 0 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color var(--gcp-css-transition), box-shadow var(--gcp-css-transition);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid transparent;
+            outline: none;
+            box-sizing: border-box;
+            background-color: var(--gcp-css-primary);
+            color: #fff;
+            line-height: 30px;
+
+            &:hover {
+              background-color: var(--gcp-css-primary-hover);
+              box-shadow: 0 1px 2px 0 rgba(66, 133, 244, 0.3), 0 1px 3px 1px rgba(66, 133, 244, 0.15);
+            }
+
+            &:active {
+              box-shadow: 0 1px 2px 0 rgba(60, 64, 67, 0.3), 0 2px 6px 2px rgba(60, 64, 67, 0.15);
+            }
+
+            &:focus-visible {
+              outline: 2px solid var(--gcp-css-primary);
+              outline-offset: 2px;
+            }
+
+            /* pointer-events: none - mouse ignores disabled button entirely: no hover styles, regular cursor */
+            &:disabled {
+              opacity: 0.6;
+              pointer-events: none;
+              box-shadow: none;
+            }
+
+            /* secondary button: declared after :hover/:active above, so box-shadow: none wins there too */
+            /* .white is the old name of .secondary - kept so existing pages keep working */
+            &:is(.secondary, .white) {
+              background-color: transparent;
+              color: var(--gcp-css-primary);
+              box-shadow: none;
+
+              &:hover {
+                background-color: color-mix(in srgb, var(--gcp-css-primary) 4%, transparent);
+              }
+
+              &:active {
+                background-color: color-mix(in srgb, var(--gcp-css-primary) 12%, transparent);
+              }
+
+              &:focus-visible {
+                outline-offset: 0;
+              }
+            }
+          }
+
+          /* -------------------------------------------------------------
+             HELPER TEXT & ERROR MESSAGE (shared by all wrappers)
+             ------------------------------------------------------------- */
+          &.helper-text {
+            color: var(--gcp-css-gray-text);
+            font-size: var(--gcp-css-small-font-size);
+            padding-top: 6px;
+          }
+
+          &.hide-helper .helper-text {
+            display: none;
+          }
+
+          &:is(.input-wrapper, .checkbox-wrapper, .radio-wrapper) > .error {
+            display: none; /* shown only in the error state - see below */
+            align-items: center;
+            padding-top: 6px;
+            color: var(--gcp-css-error);
+            font-size: var(--gcp-css-small-font-size);
+            line-height: var(--gcp-css-font-size);
+
+            &::before {
+              content: "";
+              width: 18px;
+              height: 18px;
+              flex-shrink: 0;
+              background-color: currentColor;
+              -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M9 2a7 7 0 100 14A7 7 0 009 2m-1 8V5h2v5zm0 3v-2h2v2z'/%3E%3C/svg%3E")
+                no-repeat center / contain;
+              mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M9 2a7 7 0 100 14A7 7 0 009 2m-1 8V5h2v5zm0 3v-2h2v2z'/%3E%3C/svg%3E")
+                no-repeat center / contain;
+            }
+          }
+
+          /* error state: data-error attribute on the wrapper OR native browser validation */
+          &:is(.input-wrapper, .checkbox-wrapper, .radio-wrapper):is([data-error], :has(:user-invalid)) > .error {
+            display: flex;
+          }
+
+          /* -------------------------------------------------------------
+             FLOATING LABELS (input, textarea, select)
+             control and label are stacked in the same grid cell,
+             label is later in the html so it is painted on top
+             ------------------------------------------------------------- */
+          &.input-wrapper {
+            display: grid;
+            margin-bottom: var(--gcp-css-field-gap);
+
+            input,
+            textarea,
+            select {
+              grid-area: 1 / 1;
+              width: 100%;
+              margin: 0;
+              box-sizing: border-box;
+              border: 1px solid var(--gcp-css-border);
+              border-radius: 4px;
+              padding: 7px 11px;
+              background-color: var(--gcp-css-bg);
+              color: var(--gcp-css-text);
+              font-size: var(--gcp-css-font-size);
+              font-family: inherit;
+              outline: none;
+              appearance: none; /* For select arrow */
+              transition: border-color var(--gcp-css-transition), box-shadow var(--gcp-css-transition);
+
+              /* 1px border + 1px shadow = 2px ring without moving anything */
+              &:focus {
+                border-color: var(--gcp-css-primary);
+                box-shadow: 0 0 0 1px var(--gcp-css-primary);
+              }
+
+              &::placeholder {
+                color: transparent;
+                transition: color var(--gcp-css-transition);
+              }
+
+              &:focus::placeholder {
+                color: var(--gcp-css-gray-text);
+              }
+            }
+
+            textarea {
+              resize: vertical;
+            }
+
+            select {
+              padding-right: 30px;
+              cursor: pointer;
+            }
+
+            /* select arrow (triangle on the right) - follows the colour of the state */
+            &:has(select)::after {
+              content: "";
+              grid-area: 1 / 1;
+              align-self: center;
+              justify-self: end;
+              margin-right: 8px;
+              width: 20px;
+              height: 20px;
+              pointer-events: none;
+              background-color: var(--gcp-css-gray-text);
+              -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E")
+                no-repeat center / contain;
+              mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E")
+                no-repeat center / contain;
+            }
+
+            &:has(select:focus)::after {
+              background-color: var(--gcp-css-primary);
+            }
+
+            label {
+              grid-area: 1 / 1;
+              align-self: start;
+              justify-self: start;
+              box-sizing: border-box;
+              max-width: calc(100% - 14px);
+              margin: 7px 0 0 7px; /* vertically centers label in single line field */
+              padding: 0 4px;
+              /* long label gets "..." instead of sticking out of the field */
+              overflow: hidden;
+              text-overflow: ellipsis;
+              white-space: nowrap;
+              font-size: var(--gcp-css-font-size);
+              line-height: 1.25;
+              color: var(--gcp-css-gray-text);
+              background: var(--gcp-css-bg);
+              pointer-events: none;
+              transition: transform var(--gcp-css-transition), font-size var(--gcp-css-transition),
+                color var(--gcp-css-transition), margin-top var(--gcp-css-transition);
+            }
+
+            textarea + label {
+              margin-top: 6px;
+            }
+
+            /* Float if input has text or is focused */
+            :is(input, textarea):is(:not(:placeholder-shown), :focus) + label,
+            /* Float if select has a real value chosen (not the placeholder) */
+            select:has(option:not([value=""]):checked) + label {
+              margin-top: 0;
+              transform: translateY(-50%);
+              font-size: var(--gcp-css-small-font-size);
+            }
+
+            &:focus-within label {
+              color: var(--gcp-css-primary);
+            }
+
+            /* error state - declared after focus rules above so it wins also when focused */
+            &:is([data-error], :has(:user-invalid)) {
+              input,
+              textarea,
+              select {
+                color: var(--gcp-css-error);
+                border-color: var(--gcp-css-error);
+
+                &:focus {
+                  box-shadow: 0 0 0 1px var(--gcp-css-error);
+                }
+              }
+
+              label {
+                color: var(--gcp-css-error);
+              }
+
+              /* the same selector weight as the focus rule above + declared later = red arrow also when focused */
+              &:has(select)::after {
+                background-color: var(--gcp-css-error);
+              }
+            }
+
+            &:has(:disabled) {
+              opacity: 0.6;
+              cursor: not-allowed;
+              & * {
+                cursor: not-allowed;
+              }
+            }
+          }
+
+          /* -------------------------------------------------------------
+             CHECKBOX & RADIO
+             two columns: [input] [label, helper-text, error]
+             so text never goes under the checkbox/radio
+             ------------------------------------------------------------- */
+          &:is(.checkbox-wrapper, .radio-wrapper) {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            column-gap: 12px;
+            row-gap: 4px;
+            margin-bottom: var(--gcp-css-field-gap);
+
+            > :not(input) {
+              grid-column: 2;
+            }
+
+            > .helper-text,
+            > .error {
+              padding-top: 0;
+            }
+
+            label {
+              font-size: var(--gcp-css-font-size);
+              color: var(--gcp-css-text);
+              cursor: pointer;
+            }
+
+            input {
+              appearance: none;
+              box-sizing: border-box;
+              margin: 0;
+              padding: 0;
+              width: 18px;
+              height: 18px;
+              /* "color" is the colour of checked state, tick/dot use it through currentColor */
+              color: var(--gcp-css-primary);
+              background-color: transparent;
+              border: 2px solid var(--gcp-css-gray-text);
+              border-radius: 2px;
+              display: grid;
+              place-content: center;
+              cursor: pointer;
+              position: relative;
+              top: 2px; /* align element slightly down with font baseline */
+              transition: background-color var(--gcp-css-transition), border-color var(--gcp-css-transition);
+
+              &::before {
+                content: "";
+                transition: 120ms transform ease-in-out;
+              }
+
+              &:checked {
+                border-color: currentColor;
+              }
+
+              &:focus-visible {
+                outline: 2px solid var(--gcp-css-primary);
+                outline-offset: 2px;
+              }
+
+              /* next options in the group: more space above */
+              &:not(:first-child),
+              &:not(:first-child) + label {
+                margin-top: 12px;
+              }
+
+              /* only disabled option is dimmed, not the whole group */
+              &:disabled,
+              &:disabled + label,
+              &:disabled + label + .helper-text {
+                opacity: 0.6;
+                cursor: not-allowed;
+              }
+            }
+
+            input[type="checkbox"] {
+              &::before {
+                width: 5px;
+                height: 10px;
+                border-right: 2px solid white;
+                border-bottom: 2px solid white;
+                transform: translateY(-1px) rotate(45deg) scale(0);
+              }
+
+              &:checked {
+                background-color: currentColor;
+
+                &::before {
+                  transform: translateY(-1px) rotate(45deg) scale(1);
+                }
+              }
+            }
+
+            input[type="radio"] {
+              border-radius: 50%;
+
+              &::before {
+                width: 10px;
+                height: 10px;
+                border-radius: 50%;
+                background-color: currentColor;
+                transform: scale(0);
+              }
+
+              &:checked::before {
+                transform: scale(1);
+              }
+            }
+
+            &:is([data-error], :has(:user-invalid)) {
+              label {
+                color: var(--gcp-css-error);
+              }
+
+              input {
+                color: var(--gcp-css-error);
+                border-color: var(--gcp-css-error);
+              }
+            }
+          }
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      optional html passed to cliauth through stdin (--html) is inserted here:
+      above the form, not limited by its width and not styled by gcp-css
+    -->
+    <div class="auth_html" data-testid="auth-html"></div>
+
+    <!--
+      DIRECT MODE only (shown by the module script at the end of <body>): current url of this page,
+      it carries the whole state of the generator. Refreshed after every change.
+      Outside of the form of the generator on purpose: it takes whole width of the viewport.
+    -->
+    <div class="gcp-css auth_url" hidden data-testid="generator-url-row">
+      <pre data-testid="generator-url"></pre>
+      <button type="button" data-testid="generator-url-copy">Copy</button>
+    </div>
+
+    <form class="gcp-css auth_form" method="POST" data-testid="auth-form">
+      <h2>Deliver values to CLI</h2>
+      <p>The values are sent only to the script waiting on this computer (127.0.0.1).</p>
+      <p class="auth_error" hidden data-testid="auth-error">
+        Missing or invalid #port.state.fields in the url - this page has to be opened by cliauth
+      </p>
+
+      <!-- one .input-wrapper per field requested by cliauth is created here by the script below -->
+      <div data-testid="auth-fields"></div>
+
+      <p hidden data-testid="auth-done">Delivered to the CLI. You can close this tab.</p>
+
+      <input type="hidden" name="state" />
+
+      <button type="submit" data-testid="auth-submit">Send to CLI</button>
+    </form>
+
+    <!--
+      Shown only when the page was opened by cliauth: link to the generator (DIRECT MODE of this page),
+      prepopulated with what is known here - see the script below. Opens in new tab: this one waits for the values.
+    -->
+    <a class="auth_generator_link" hidden target="_blank" rel="noopener" data-testid="auth-generator-link">
+      generator
+    </a>
+
+    <!--
+      DIRECT MODE: shown instead of the form above when the page was opened directly, not by cliauth
+      (detection: the script below, logic: the module script at the end of <body>).
+      GENERATOR - from top to bottom:
+        1. project + script                  -> regex for Bitwarden + name of the login item (./toBitwarden.js)
+        2. tabs: env vars (--map) / json (--json) - definition of the fields, rendered by the module script
+        3. ready to paste bash snippet in <ace-editor>   (./lib/snippet.js)
+      Everything typed here is kept in the query string of this page (./lib/queryParams.js).
+    -->
+    <form class="gcp-css auth_bitwarden" hidden data-testid="bitwarden-form">
+      <h2>cliauth generator</h2>
+      <p>
+        This page was opened directly, not by cliauth. Define who is asking for the credentials (project and script)
+        and what fields are needed - it generates the regular expression for the login item in Bitwarden and the
+        snippet calling cliauth. Everything typed here is kept in the url of this page.
+      </p>
+
+      <div class="input-wrapper">
+        <input
+          type="text"
+          id="generator-project"
+          placeholder=" "
+          autocomplete="off"
+          spellcheck="false"
+          aria-describedby="generator-project-helper"
+          data-testid="generator-project"
+        />
+        <label for="generator-project">Url of the project</label>
+        <div class="helper-text" id="generator-project-helper">
+          e.g. https://github.com/stopsopa/stopsopa.github.io - schema is removed to keep the query short
+        </div>
+      </div>
+
+      <div class="input-wrapper">
+        <input
+          type="text"
+          id="generator-script"
+          placeholder=" "
+          autocomplete="off"
+          spellcheck="false"
+          aria-describedby="generator-script-helper"
+          data-testid="generator-script"
+        />
+        <label for="generator-script">Path of the script calling cliauth</label>
+        <div class="helper-text" id="generator-script-helper">e.g. scripts/secureenv.sh - taken as it is</div>
+      </div>
+
+      <div class="auth_copy_row">
+        <div class="input-wrapper">
+          <input
+            type="text"
+            id="generator-regex"
+            placeholder=" "
+            readonly
+            spellcheck="false"
+            aria-describedby="generator-regex-helper"
+            data-testid="generator-regex"
+          />
+          <label for="generator-regex">Regular expression for Bitwarden</label>
+          <div class="helper-text" id="generator-regex-helper">
+            Login item in Bitwarden: field "URI", match detection "Regular expression". Custom fields to create in that
+            item: <b data-testid="generator-custom-fields">none</b>
+          </div>
+        </div>
+        <button type="button" data-testid="generator-regex-copy">Copy</button>
+      </div>
+
+      <div class="auth_copy_row">
+        <div class="input-wrapper">
+          <input
+            type="text"
+            id="generator-query"
+            placeholder=" "
+            readonly
+            spellcheck="false"
+            aria-describedby="generator-query-helper"
+            data-testid="generator-query"
+          />
+          <label for="generator-query">Name of the login item in Bitwarden</label>
+          <div class="helper-text" id="generator-query-helper">
+            Login item in Bitwarden: field "Item name". It is also the first argument of cliauth (already in the
+            snippet below)
+          </div>
+        </div>
+        <button type="button" data-testid="generator-query-copy">Copy</button>
+      </div>
+
+      <!-- content of both panels is rendered by the module script at the end of <body> -->
+      <div data-vanilla-tabs data-testid="generator-tabs">
+        <div data-buttons>
+          <span data-testid="generator-tab-map">env vars (--map)</span>
+          <span data-testid="generator-tab-json">json (--json)</span>
+        </div>
+        <div data-tabs>
+          <div data-testid="generator-panel-map"></div>
+          <div data-testid="generator-panel-json"></div>
+        </div>
+      </div>
+
+      <p class="auth_error" hidden data-testid="generator-error"></p>
+
+      <!-- no-gcp-css: internals of the editor are not a form to style -->
+      <div class="no-gcp-css auth_snippet">
+        <ace-editor id="generator-snippet" lang="sh" readonly data-testid="generator-snippet"></ace-editor>
+      </div>
+
+      <button type="button" data-testid="generator-snippet-copy">Copy snippet</button>
+    </form>
+    <script>
+      const form = document.querySelector('[data-testid="auth-form"]');
+
+      const submit = document.querySelector('[data-testid="auth-submit"]');
+
+      const error = document.querySelector('[data-testid="auth-error"]');
+
+      // onDelivered() and onCancelled() - the events called at the end - are defined at the top of <head>
+
+      // expected format: #<port>.<state>.<field>,<field>,...[/<own hash>]
+      // e.g. #54321.0123456789abcdef0123456789abcdef.username,password,extra_data
+      //      #54321.0123456789abcdef0123456789abcdef.username,password,extra_data/some_hash
+      // <own hash> is the hash passed to cliauth in its first argument ("?query#some_hash") - match[4]
+      const match = location.hash.match(/^#(\d{1,5})\.([0-9a-f]{32})\.([a-zA-Z0-9_]+(?:,[a-zA-Z0-9_]+)*)(?:\/(.*))?$/);
+
+      /**
+       * Creates one gcp-css field (order of elements matters: input, then label):
+       *   <div class="input-wrapper">
+       *     <input type="text" id="<name>" name="<name>" placeholder=" " data-testid="auth-field-<name>" />
+       *     <label for="<name>"><name></label>
+       *   </div>
+       * id and name are equal to the name of the field, so password manager can match its custom fields by them.
+       * Field with "pass", "secret" or "token" in the name is masked (type="password").
+       */
+      function buildField(name) {
+        const wrapper = document.createElement("div");
+        wrapper.className = "input-wrapper";
+
+        const input = document.createElement("input");
+        input.type = /pass|secret|token/i.test(name) ? "password" : "text";
+        input.id = name;
+        input.name = name;
+        input.placeholder = " ";
+        input.dataset.testid = `auth-field-${name}`;
+
+        if (/user|login|email/i.test(name)) {
+          input.autocomplete = "username";
+        }
+
+        if (input.type === "password") {
+          input.autocomplete = "current-password";
+        }
+
+        const label = document.createElement("label");
+        label.htmlFor = name;
+        label.textContent = name;
+
+        wrapper.append(input, label);
+
+        return wrapper;
+      }
+
+      /**
+       * "#delivered" - the fallback path: the browser blocked fetch(), the values were sent with regular
+       * form POST (top level navigation) to the listener of cliauth and its response brought us back here
+       * with this hash. The values are already delivered - only onDelivered() has to be called,
+       * this way it is defined only once (at the top of <head>) for both paths.
+       */
+      const delivered = location.hash === "#delivered";
+
+      if (delivered) {
+        submit.hidden = true;
+
+        document.querySelector('[data-testid="auth-done"]').hidden = false;
+
+        history.replaceState(null, "", location.pathname + location.search);
+
+        /**
+         * Not called straight away on purpose: this code runs while the page is still loading
+         * and content scripts of browser extensions are injected later (after the page is loaded).
+         * onDelivered() might talk to such extension (e.g. event for os-browser-bridge to close the tab) -
+         * dispatched too early the event would have no listener yet and would be lost.
+         * So: wait for "load" and then a moment more.
+         */
+        const callOnDelivered = () => setTimeout(onDelivered, 500);
+
+        if (document.readyState === "complete") {
+          callOnDelivered();
+        } else {
+          window.addEventListener("load", callOnDelivered);
+        }
+      } else if (match) {
+        form.action = `http://127.0.0.1:${match[1]}/`;
+
+        form.elements.state.value = match[2];
+
+        const fields = document.querySelector('[data-testid="auth-fields"]');
+
+        fields.append(...match[3].split(",").map(buildField));
+
+        fields.querySelector("input").focus();
+
+        /**
+         * Link to the generator: the same page without the hash (= DIRECT MODE), with its state
+         * (parameters of ./lib/queryParams.js defined in the module script below) built from
+         * what this page knows:
+         *   ?p=...&s=...                 ->  project, script
+         *   fields from the hash         ->  username / password checkboxes + extra fields (name:ENV,name:ENV)
+         * Names of env vars and the mode (--map / --json) are not known here: the generator shows defaults
+         * (env var = name in upper case, tab "env vars").
+         */
+        {
+          const current = new URLSearchParams(location.search);
+
+          const names = match[3].split(",");
+
+          const generator = new URLSearchParams();
+
+          if (current.get("p")) {
+            generator.set("project", current.get("p"));
+          }
+
+          if (current.get("s")) {
+            generator.set("script", current.get("s"));
+          }
+
+          // both are checked by default in the generator, only "not requested" has to be passed
+          for (const name of ["username", "password"]) {
+            if (!names.includes(name)) {
+              generator.set(name, "false");
+            }
+          }
+
+          const extra = names.filter((name) => name !== "username" && name !== "password");
+
+          if (extra.length > 0) {
+            generator.set("fields", extra.map((name) => `${name}:${name.toUpperCase()}`).join(","));
+          }
+
+          const link = document.querySelector('[data-testid="auth-generator-link"]');
+
+          link.href = `${location.pathname}?${generator}`;
+
+          link.hidden = false;
+        }
+
+        /**
+         * Optional html from stdin of cliauth (--html).
+         * Browser doesn't execute <script> tags inserted with innerHTML, so each of them is replaced
+         * with its copy created with createElement - these are executed (inline and with src),
+         * in the order they appear in the html. That allows to load e.g. web components from cdn.
+         * The html comes from the cli of the user (the listener on 127.0.0.1), so it is trusted.
+         * Failure is ignored: the form is usable without it.
+         */
+        fetch(`${form.action}html?state=${match[2]}`)
+          .then((res) => (res.ok ? res.text() : ""))
+          .then((html) => {
+            const container = document.querySelector('[data-testid="auth-html"]');
+
+            container.innerHTML = html;
+
+            for (const old of container.querySelectorAll("script")) {
+              const script = document.createElement("script");
+
+              for (const attr of old.attributes) {
+                script.setAttribute(attr.name, attr.value);
+              }
+
+              script.textContent = old.textContent;
+
+              // not async: keep the order of execution of scripts with src
+              script.async = false;
+
+              old.replaceWith(script);
+            }
+          })
+          .catch(() => {});
+
+        /**
+         * true: the values are being sent or were delivered - end of the listener is expected then,
+         * it is not a cancellation (see the watcher below)
+         */
+        let finished = false;
+
+        /**
+         * Watcher of the listener of cliauth: GET /wait is answered straight away but never finished,
+         * the response stays open as long as cliauth lives. End of that response (or its error) = cliauth
+         * is gone. When it happens before the values were sent (Ctrl+C in the terminal, timeout, kill):
+         * remove the inputs and call onCancelled() (top of <head>) which closes the tab.
+         * When the browser blocks fetch to 127.0.0.1 the connection is never established (catch below)
+         * and nothing is watched - the form still works through its fallback.
+         */
+        fetch(`${form.action}wait?state=${match[2]}`)
+          .then(async (res) => {
+            if (res.ok) {
+              const reader = res.body.getReader();
+
+              try {
+                while (!(await reader.read()).done) {}
+              } catch (e) {
+                // broken connection is also "cliauth is gone"
+              }
+
+              if (!finished) {
+                finished = true;
+
+                fields.replaceChildren();
+
+                submit.hidden = true;
+
+                error.textContent = "cliauth ended without receiving the values (Ctrl+C or timeout). You can close this tab.";
+
+                error.hidden = false;
+
+                await onCancelled();
+              }
+            }
+          })
+          .catch(() => {});
+
+        /**
+         * Sends the values with fetch(), so the page stays here and can run onDelivered().
+         * When the browser blocks fetch to 127.0.0.1 (request never reaches the listener) it falls back
+         * to regular form POST (top level navigation) - then "close this tab" page of the listener is shown
+         * and it brings the browser back here with #delivered.
+         */
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+
+          submit.disabled = true;
+
+          finished = true;
+
+          let res;
+
+          try {
+            res = await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)) });
+          } catch (err) {
+            // form.submit() doesn't trigger "submit" event, so no loop here
+            form.submit();
+
+            return;
+          }
+
+          if (res.ok) {
+            // remove the values from the page
+            fields.replaceChildren();
+
+            submit.hidden = true;
+
+            error.hidden = true;
+
+            document.querySelector('[data-testid="auth-done"]').hidden = false;
+
+            await onDelivered();
+          } else {
+            error.textContent = `The listener rejected the request (status ${res.status}) - fix the values and try again`;
+
+            error.hidden = false;
+
+            submit.disabled = false;
+
+            // rejected, the listener still waits: end of it would be a cancellation again
+            finished = false;
+          }
+        });
+
+        // remove port and state from the address bar, leave the query and restore own hash passed to cliauth
+        history.replaceState(null, "", location.pathname + location.search + (match[4] ? `#${match[4]}` : ""));
+      } else {
+        /**
+         * DIRECT MODE: no "#<port>.<state>.<fields>" and no "#delivered" in the url, so the page
+         * was not opened by cliauth - somebody just loaded it in the browser.
+         * There is no listener to send anything to: instead of the form show the generator.
+         * The module script below does the rest.
+         */
+        form.hidden = true;
+
+        document.body.dataset.mode = "direct";
+      }
+    </script>
+    <script type="module">
+      /**
+       * DIRECT MODE (see the script above): the generator.
+       * The logic lives in plain ES modules next to this file (tests next to them):
+       *   ./toBitwarden.js       project + script -> { query, regex }
+       *   ./lib/queryParams.js   state of the generator kept in the query string of this page
+       *   ./lib/snippet.js       state -> bash snippet, validation of the fields
+       * This script only binds them to the DOM.
+       */
+      if (document.body.dataset.mode === "direct") {
+        const $ = (testid) => document.querySelector(`[data-testid="${testid}"]`);
+
+        const bitwardenForm = $("bitwarden-form");
+
+        const error = $("generator-error");
+
+        bitwardenForm.hidden = false;
+
+        bitwardenForm.addEventListener("submit", (e) => e.preventDefault());
+
+        let toBitwarden, createQueryParams, buildSnippet, collect;
+
+        try {
+          toBitwarden = (await import("./toBitwarden.js")).default;
+
+          createQueryParams = (await import("./lib/queryParams.js")).default;
+
+          ({ default: buildSnippet, collect } = await import("./lib/snippet.js"));
+        } catch (e) {
+          error.textContent = `Can't load modules of the generator (toBitwarden.js and lib/*.js have to be deployed next to auth.html): ${e.message}`;
+
+          error.hidden = false;
+        }
+
+        // error visible = something above failed to load
+        if (error.hidden) {
+          const project = $("generator-project");
+
+          const script = $("generator-script");
+
+          const regex = $("generator-regex");
+
+          const query = $("generator-query");
+
+          const editor = $("generator-snippet");
+
+          const tabs = $("generator-tabs");
+
+          // the snippet currently shown in the editor, kept here to not read it back from the web component
+          let snippet = "";
+
+          /**
+           * State of the generator = query string of this page (see ./lib/queryParams.js).
+           * Parameter equal to its default is not present in the url.
+           * This is the mapping: what is stored in the url and how.
+           */
+          const text = (value) => ({ default: value, encode: (v) => v, decode: (v) => v });
+
+          const bool = (value) => ({
+            default: value,
+            encode: (v) => (v ? "true" : "false"),
+            decode: (v) => v === "true",
+          });
+
+          const params = createQueryParams({
+            project: text(""),
+            script: text(""),
+            // active tab: "map" (env vars) or "json"
+            mode: text("map"),
+            username: bool(true),
+            password: bool(true),
+            usernameEnv: text("USERNAME"),
+            passwordEnv: text("PASSWORD"),
+            /**
+             * extra fields, in the url as: name:ENV,name:ENV
+             *   [{ name: "abc", env: "ABC" }, { name: "def", env: "DEF" }]  <->  ?fields=abc:ABC,def:DEF
+             * ":" and "," stay readable in the url thanks to the fix described at the top of queryParams.js
+             * Row not filled in yet (empty name and env) is just ":"
+             */
+            fields: {
+              default: [],
+              encode: (v) => v.map((field) => `${field.name}:${field.env}`).join(","),
+              decode: (v) =>
+                v === ""
+                  ? []
+                  : v.split(",").map((pair) => {
+                      const [name, ...env] = pair.split(":");
+
+                      return { name, env: env.join(":") };
+                    }),
+            },
+          });
+
+          const state = params.get();
+
+          /**
+           * Called after every change of the state: saves it in the url and regenerates
+           * everything what is derived from it (regex, name of the item, list of custom fields, errors, snippet).
+           */
+          const update = () => {
+            params.set(state);
+
+            // the url at the top of the page - always what is in the address bar
+            $("generator-url").textContent = location.href;
+
+            const messages = [];
+
+            let generated = { query: "", regex: "" };
+
+            if (state.project.trim() !== "" || state.script.trim() !== "") {
+              try {
+                generated = toBitwarden(state.project, state.script);
+              } catch (e) {
+                messages.push(e.message);
+              }
+            }
+
+            regex.value = generated.regex;
+
+            query.value = generated.query;
+
+            $("generator-regex-copy").disabled = generated.regex === "";
+
+            $("generator-query-copy").disabled = generated.query === "";
+
+            const { list, errors } = collect(state);
+
+            messages.push(...errors);
+
+            error.textContent = messages.join(" | ");
+
+            error.hidden = messages.length === 0;
+
+            $("generator-custom-fields").textContent =
+              list
+                .map((field) => field.name)
+                .filter((name) => name !== "username" && name !== "password")
+                .join(", ") || "none";
+
+            // url: the same as at the top of the page - as a comment in the snippet, to come back here later
+            snippet = buildSnippet({ ...state, query: generated.query, url: location.href });
+
+            // assigning .value is safe also before the web component is initialized
+            editor.value = snippet;
+          };
+
+          /**
+           * gcp-css text field (order of elements matters: input, then label).
+           * id is used also as data-testid.
+           */
+          const input = ({ id, label, value, oninput }) => {
+            const wrapper = document.createElement("div");
+            wrapper.className = "input-wrapper";
+
+            const element = document.createElement("input");
+            element.type = "text";
+            element.id = id;
+            element.placeholder = " ";
+            element.value = value;
+            element.autocomplete = "off";
+            element.spellcheck = false;
+            element.dataset.testid = id;
+            // second argument: the input itself, for handlers which correct what was typed
+            element.addEventListener("input", () => oninput(element.value, element));
+
+            const labelElement = document.createElement("label");
+            labelElement.htmlFor = id;
+            labelElement.textContent = label;
+
+            wrapper.append(element, labelElement);
+
+            return wrapper;
+          };
+
+          // gcp-css checkbox (order of elements matters: input, then label). id is used also as data-testid
+          const checkbox = ({ id, label, checked, onchange }) => {
+            const wrapper = document.createElement("div");
+            wrapper.className = "checkbox-wrapper";
+
+            const element = document.createElement("input");
+            element.type = "checkbox";
+            element.id = id;
+            element.checked = checked;
+            element.dataset.testid = id;
+            element.addEventListener("change", () => onchange(element.checked));
+
+            const labelElement = document.createElement("label");
+            labelElement.htmlFor = id;
+            labelElement.textContent = label;
+
+            wrapper.append(element, labelElement);
+
+            return wrapper;
+          };
+
+          const row = (...children) => {
+            const element = document.createElement("div");
+            element.className = "auth_row";
+            element.append(...children);
+
+            return element;
+          };
+
+          const button = ({ testid, label, onclick }) => {
+            const element = document.createElement("button");
+            element.type = "button";
+            element.className = "secondary";
+            element.textContent = label;
+            element.dataset.testid = testid;
+            element.addEventListener("click", onclick);
+
+            return element;
+          };
+
+          /**
+           * Renders the form of one tab from the state. Both tabs edit the same state:
+           *   map  - [x] username [env var]   [x] password [env var]   extra fields: [name] [env var] [Remove]
+           *   json - [x] username             [x] password             extra fields: [name] [Remove]
+           */
+          const renderPanel = (mode) => {
+            const other = mode === "map" ? "json" : "map";
+
+            // value typed in this tab: rerender only the other tab, to not lose focus in this one
+            const changed = () => {
+              renderPanel(other);
+
+              update();
+            };
+
+            // number of rows changed: rerender both tabs
+            const rebuilt = () => {
+              renderPanel("map");
+
+              renderPanel("json");
+
+              update();
+            };
+
+            const rows = [];
+
+            for (const name of ["username", "password"]) {
+              const cells = [
+                checkbox({
+                  id: `generator-${mode}-${name}`,
+                  label: name,
+                  checked: state[name],
+                  onchange: (value) => {
+                    state[name] = value;
+
+                    changed();
+                  },
+                }),
+              ];
+
+              if (mode === "map") {
+                cells.push(
+                  input({
+                    id: `generator-map-${name}-env`,
+                    label: `Env var for ${name}`,
+                    value: state[`${name}Env`],
+                    oninput: (value) => {
+                      state[`${name}Env`] = value;
+
+                      changed();
+                    },
+                  })
+                );
+              }
+
+              rows.push(row(...cells));
+            }
+
+            state.fields.forEach((field, index) => {
+              const cells = [
+                input({
+                  id: `generator-${mode}-field-${index}`,
+                  label: "Name of the field (id and name of the input)",
+                  value: field.name,
+                  /**
+                   * The name is corrected while typing: whitespaces -> "_", then everything
+                   * what is not a-z A-Z 0-9 _ is removed ("my field-1" -> "my_field1").
+                   * Env var is derived from it immediately (name in upper case) - unless the user
+                   * typed own env var: then it is left alone (own = different than derived from the previous name).
+                   */
+                  oninput: (value, element) => {
+                    const name = value.replace(/\s/g, "_").replace(/[^a-zA-Z0-9_]/g, "");
+
+                    if (name !== value) {
+                      element.value = name;
+                    }
+
+                    if (field.env === "" || field.env === field.name.toUpperCase()) {
+                      field.env = name.toUpperCase();
+
+                      // in the tab "json" there is no such input, it is rendered in the other tab by changed()
+                      const env = document.getElementById(`generator-map-field-${index}-env`);
+
+                      if (mode === "map" && env) {
+                        env.value = field.env;
+                      }
+                    }
+
+                    field.name = name;
+
+                    changed();
+                  },
+                }),
+              ];
+
+              if (mode === "map") {
+                cells.push(
+                  input({
+                    id: `generator-map-field-${index}-env`,
+                    label: "Env var (default: name in upper case)",
+                    value: field.env,
+                    oninput: (value) => {
+                      field.env = value;
+
+                      changed();
+                    },
+                  })
+                );
+              }
+
+              cells.push(
+                button({
+                  testid: `generator-${mode}-field-${index}-remove`,
+                  label: "Remove",
+                  onclick: () => {
+                    state.fields.splice(index, 1);
+
+                    rebuilt();
+                  },
+                })
+              );
+
+              rows.push(row(...cells));
+            });
+
+            rows.push(
+              button({
+                testid: `generator-${mode}-add`,
+                label: "Add field",
+                onclick: () => {
+                  state.fields.push({ name: "", env: "" });
+
+                  rebuilt();
+
+                  document.getElementById(`generator-${mode}-field-${state.fields.length - 1}`).focus();
+                },
+              })
+            );
+
+            $(`generator-panel-${mode}`).replaceChildren(...rows);
+          };
+
+          // changes the label of the button for a moment after copying
+          const bindCopy = (testid, getText) => {
+            const element = $(testid);
+
+            const label = element.textContent;
+
+            element.addEventListener("click", async () => {
+              await navigator.clipboard.writeText(getText());
+
+              element.textContent = "Copied";
+
+              setTimeout(() => {
+                element.textContent = label;
+              }, 1500);
+            });
+          };
+
+          $("generator-url-row").hidden = false;
+
+          bindCopy("generator-url-copy", () => location.href);
+
+          bindCopy("generator-regex-copy", () => regex.value);
+
+          bindCopy("generator-query-copy", () => query.value);
+
+          bindCopy("generator-snippet-copy", () => snippet);
+
+          project.value = state.project;
+
+          script.value = state.script;
+
+          project.addEventListener("input", () => {
+            state.project = project.value;
+
+            update();
+          });
+
+          script.addEventListener("input", () => {
+            state.script = script.value;
+
+            update();
+          });
+
+          renderPanel("map");
+
+          renderPanel("json");
+
+          /**
+           * Tabs (vanilla-tabs from cdn):
+           *   - initial tab: class "active" on its button, set before the library is switched on
+           *   - "vanilla-tabs:change" is dispatched every time a tab becomes visible (also the initial one),
+           *     the listener is registered before the library is loaded to not miss it
+           * When the library can't be loaded both panels stay visible one under another - still usable.
+           */
+          $(state.mode === "json" ? "generator-tab-json" : "generator-tab-map").classList.add("active");
+
+          document.addEventListener("vanilla-tabs:change", (e) => {
+            if (e.detail.parent === tabs) {
+              state.mode = e.detail.index === 1 ? "json" : "map";
+
+              update();
+            }
+          });
+
+          try {
+            const vanillaTabs = (await import("https://stopsopa.github.io/tabs/skills/vanilla-tabs/vanilla-tabs.esm.js"))
+              .default;
+
+            vanillaTabs.autoenable();
+          } catch (e) {
+            console.error(`can't load vanilla-tabs: ${e.message}`);
+          }
+
+          // in case "vanilla-tabs:change" was not dispatched (the library not loaded)
+          update();
+
+          project.focus();
+        }
+      }
+    </script>
+  </body>
+</html>
