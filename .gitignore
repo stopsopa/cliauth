@@ -8,5 +8,5 @@
 xx_generated.sh
 /__linked/
 
-# auth/auth.sh: where the landing page is (CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME, CLIAUTH_PORT), optional
+# auth/auth.sh: where the landing page is (CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME, CLIAUTH_PORT, CLIAUTH_PATH), optional
 /.env

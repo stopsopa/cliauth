@@ -207,7 +207,8 @@ func (l *listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // runListener starts the listener, calls open() with the url for the browser and waits for the values.
 // Returns them, or an error: timeout, the tab closed, the port taken.
 // open is a parameter to make it testable: tests play the role of the browser there.
-func runListener(a Args, base string, html string, stderr io.Writer, open func(target string)) ([]string, error) {
+// origin: <schema>://<host>[:<port>] of the landing page, base: origin + directory of auth.html (CLIAUTH_PATH).
+func runListener(a Args, origin string, base string, html string, stderr io.Writer, open func(target string)) ([]string, error) {
 	state, err := randomState()
 
 	if err != nil {
@@ -226,7 +227,7 @@ func runListener(a Args, base string, html string, stderr io.Writer, open func(t
 
 	l := &listener{
 		args:      a,
-		origin:    base,
+		origin:    origin,
 		delivered: deliveredURL(base, a.Suffix),
 		html:      html,
 		state:     state,

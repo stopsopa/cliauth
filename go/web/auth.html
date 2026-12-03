@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Static landing page of cliauth - no backend needed, deploy the whole directory web/ anywhere
-  (github pages, any static hosting) and point cliauth to it with CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME, CLIAUTH_PORT.
+  (github pages, any static hosting) and point cliauth to it with CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME, CLIAUTH_PORT, CLIAUTH_PATH.
   The page has to be available as <server>/auth.html
 
   cliauth opens this page as:   <url>[?<query>]#<port>.<state>.<field>,<field>,...[/<own hash>]
@@ -25,7 +25,8 @@
   DIRECT MODE (generator): the page opened without #<port>.<state>.<fields> - by a human, not by cliauth.
   Instead of the form it shows the generator: project + script -> regex for Bitwarden, name of the login item
   and ready to paste bash snippet (tabs: --map / --json). State of the generator is kept in the query string.
-  Logic: ./toBitwarden.js, ./lib/queryParams.js, ./lib/snippet.js (plain ES modules next to this file, tests next to them).
+  Logic: ./toBitwarden.js, ./lib/generatorState.js, ./lib/snippet.js (plain ES modules next to this file, tests next to them),
+  ./lib/queryparams/core/ (the library keeping the state in the url, copied as it is).
   Only this mode uses external files (cdn): vanilla-tabs and <ace-editor>.
 
   Styles: gcp-css (https://stopsopa.github.io/gcp-css/) embedded below on purpose,
@@ -719,7 +720,7 @@
         1. project + script                  -> regex for Bitwarden + name of the login item (./toBitwarden.js)
         2. tabs: env vars (--map) / json (--json) - definition of the fields, rendered by the module script
         3. ready to paste bash snippet in <ace-editor>   (./lib/snippet.js)
-      Everything typed here is kept in the query string of this page (./lib/queryParams.js).
+      Everything typed here is kept in the query string of this page (./lib/generatorState.js).
     -->
     <form class="gcp-css auth_bitwarden" hidden data-testid="bitwarden-form">
       <h2>cliauth generator</h2>
@@ -914,46 +915,29 @@
 
         /**
          * Link to the generator: the same page without the hash (= DIRECT MODE), with its state
-         * (parameters of ./lib/queryParams.js defined in the module script below) built from
-         * what this page knows:
+         * built from what this page knows (./lib/generatorState.js, generatorLink()):
          *   ?p=...&s=...                 ->  project, script
          *   fields from the hash         ->  username / password checkboxes + extra fields (name:ENV,name:ENV)
          * Names of env vars and the mode (--map / --json) are not known here: the generator shows defaults
          * (env var = name in upper case, tab "env vars").
+         * Not awaited and never fatal: the form works without the link (it just stays hidden).
          */
         {
-          const current = new URLSearchParams(location.search);
+          const search = location.search;
 
           const names = match[3].split(",");
 
-          const generator = new URLSearchParams();
+          import("./lib/generatorState.js")
+            .then(({ generatorLink }) => {
+              const link = document.querySelector('[data-testid="auth-generator-link"]');
 
-          if (current.get("p")) {
-            generator.set("project", current.get("p"));
-          }
+              const query = generatorLink(search, names).toString();
 
-          if (current.get("s")) {
-            generator.set("script", current.get("s"));
-          }
+              link.href = location.pathname + (query ? `?${query}` : "");
 
-          // both are checked by default in the generator, only "not requested" has to be passed
-          for (const name of ["username", "password"]) {
-            if (!names.includes(name)) {
-              generator.set(name, "false");
-            }
-          }
-
-          const extra = names.filter((name) => name !== "username" && name !== "password");
-
-          if (extra.length > 0) {
-            generator.set("fields", extra.map((name) => `${name}:${name.toUpperCase()}`).join(","));
-          }
-
-          const link = document.querySelector('[data-testid="auth-generator-link"]');
-
-          link.href = `${location.pathname}?${generator}`;
-
-          link.hidden = false;
+              link.hidden = false;
+            })
+            .catch((e) => console.error(`link to the generator not shown: ${e.message}`));
         }
 
         /**
@@ -1096,7 +1080,8 @@
        * DIRECT MODE (see the script above): the generator.
        * The logic lives in plain ES modules next to this file (tests next to them):
        *   ./toBitwarden.js       project + script -> { query, regex }
-       *   ./lib/queryParams.js   state of the generator kept in the query string of this page
+       *   ./lib/generatorState.js   what of the generator is kept in the query string of this page and how
+       *   ./lib/queryparams/core/   the library reading / writing it (https://github.com/stopsopa/queryParams)
        *   ./lib/snippet.js       state -> bash snippet, validation of the fields
        * This script only binds them to the DOM.
        */
@@ -1111,16 +1096,18 @@
 
         bitwardenForm.addEventListener("submit", (e) => e.preventDefault());
 
-        let toBitwarden, createQueryParams, buildSnippet, collect;
+        let toBitwarden, generatorState, createLocationStore, buildSnippet, collect;
 
         try {
           toBitwarden = (await import("./toBitwarden.js")).default;
 
-          createQueryParams = (await import("./lib/queryParams.js")).default;
+          generatorState = (await import("./lib/generatorState.js")).default;
+
+          createLocationStore = (await import("./lib/queryparams/core/locationStore.js")).default;
 
           ({ default: buildSnippet, collect } = await import("./lib/snippet.js"));
         } catch (e) {
-          error.textContent = `Can't load modules of the generator (toBitwarden.js and lib/*.js have to be deployed next to auth.html): ${e.message}`;
+          error.textContent = `Can't load modules of the generator (toBitwarden.js and the whole lib/ directory have to be deployed next to auth.html): ${e.message}`;
 
           error.hidden = false;
         }
@@ -1143,55 +1130,24 @@
           let snippet = "";
 
           /**
-           * State of the generator = query string of this page (see ./lib/queryParams.js).
+           * State of the generator = query string of this page.
+           * The mapping (what is stored, under which key, how) is in ./lib/generatorState.js,
+           * the store reads window.location.search and writes with history.replaceState.
            * Parameter equal to its default is not present in the url.
-           * This is the mapping: what is stored in the url and how.
+           *
+           * "state" is a working copy: handlers below change it and call update(), which writes
+           * the whole of it to the url in one step (store.setParams: one change of the url).
            */
-          const text = (value) => ({ default: value, encode: (v) => v, decode: (v) => v });
+          const store = createLocationStore(generatorState);
 
-          const bool = (value) => ({
-            default: value,
-            encode: (v) => (v ? "true" : "false"),
-            decode: (v) => v === "true",
-          });
-
-          const params = createQueryParams({
-            project: text(""),
-            script: text(""),
-            // active tab: "map" (env vars) or "json"
-            mode: text("map"),
-            username: bool(true),
-            password: bool(true),
-            usernameEnv: text("USERNAME"),
-            passwordEnv: text("PASSWORD"),
-            /**
-             * extra fields, in the url as: name:ENV,name:ENV
-             *   [{ name: "abc", env: "ABC" }, { name: "def", env: "DEF" }]  <->  ?fields=abc:ABC,def:DEF
-             * ":" and "," stay readable in the url thanks to the fix described at the top of queryParams.js
-             * Row not filled in yet (empty name and env) is just ":"
-             */
-            fields: {
-              default: [],
-              encode: (v) => v.map((field) => `${field.name}:${field.env}`).join(","),
-              decode: (v) =>
-                v === ""
-                  ? []
-                  : v.split(",").map((pair) => {
-                      const [name, ...env] = pair.split(":");
-
-                      return { name, env: env.join(":") };
-                    }),
-            },
-          });
-
-          const state = params.get();
+          const state = store.getParams();
 
           /**
            * Called after every change of the state: saves it in the url and regenerates
            * everything what is derived from it (regex, name of the item, list of custom fields, errors, snippet).
            */
           const update = () => {
-            params.set(state);
+            store.setParams(state);
 
             // the url at the top of the page - always what is in the address bar
             $("generator-url").textContent = location.href;

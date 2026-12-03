@@ -8,7 +8,10 @@ import (
 
 var portReg = regexp.MustCompile(`^[0-9]*$`)
 
-// baseURL builds the address of the server where web/auth.html is deployed, from 3 env vars:
+// pathReg: segments of a path, each starting with a slash. No ? # (they belong to the suffix), no whitespaces.
+var pathReg = regexp.MustCompile(`^(/[^/?#\s]+)*$`)
+
+// baseURL builds the address of the server where web/auth.html is deployed (its origin), from 3 env vars:
 //
 //	CLIAUTH_SCHEMA    required, "http" or "https"
 //	CLIAUTH_HOSTNAME  required
@@ -18,6 +21,7 @@ var portReg = regexp.MustCompile(`^[0-9]*$`)
 //	http  + localhost + 4339           ->  http://localhost:4339
 //
 // It is also the only origin allowed (CORS) to talk to the listener.
+// The directory of auth.html on that server is a separate thing: pagePath().
 func baseURL(getenv func(string) string) (string, error) {
 	schema := strings.TrimSpace(getenv("CLIAUTH_SCHEMA"))
 
@@ -46,6 +50,31 @@ func baseURL(getenv func(string) string) (string, error) {
 	}
 
 	return base, nil
+}
+
+// pagePath: the directory of auth.html on the server, from the 4th env var:
+//
+//	CLIAUTH_PATH      optional. Empty: auth.html is in the root of the server: <server>/auth.html
+//
+//	"/cliauth"   ->  "/cliauth"     <server>/cliauth/auth.html (GitHub Pages of a project: https://stopsopa.github.io/cliauth/auth.html)
+//	"cliauth/"   ->  "/cliauth"     leading slash is added, trailing ones are removed
+//	"" or "/"    ->  ""             <server>/auth.html
+//
+// The result is added to the origin (baseURL()), it is never a part of the origin itself.
+func pagePath(getenv func(string) string) (string, error) {
+	raw := strings.TrimSpace(getenv("CLIAUTH_PATH"))
+
+	path := strings.TrimRight(raw, "/")
+
+	if path != "" && !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+
+	if !pathReg.MatchString(path) {
+		return "", fmt.Errorf("env var CLIAUTH_PATH=>%s< should be a path of a directory like '/cliauth' (no ? # or whitespaces), or empty", raw)
+	}
+
+	return path, nil
 }
 
 // splitSuffix: "?a=b#own" -> "?a=b", "own"

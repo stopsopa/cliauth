@@ -17,13 +17,28 @@ Released binaries and the archive of the page: [README.md → Install](../README
 
 1. binary `cliauth` in `PATH` (`/bin/bash compile.sh` builds `bin/<arch>/cliauth`)
 2. directory `web/` deployed on any static hosting, the page available as `<server>/auth.html`
-3. env vars pointing to that server - the whole configuration of the tool:
+3. env vars pointing to that page - the whole configuration of the tool. **One** of the two blocks:
 
 ```bash
+# public page: https://stopsopa.github.io/cliauth/auth.html
 export CLIAUTH_SCHEMA="https"                 # required: http or https
 export CLIAUTH_HOSTNAME="stopsopa.github.io"  # required
 export CLIAUTH_PORT="443"                     # optional, skipped in the url when default for the schema
+export CLIAUTH_PATH="/cliauth"                # optional, directory of auth.html on the server
+```
 
+```bash
+# local page: http://localhost:4339/auth.html  (xx "serve web")
+export CLIAUTH_SCHEMA="http"
+export CLIAUTH_HOSTNAME="localhost"
+export CLIAUTH_PORT="4339"
+export CLIAUTH_PATH=""
+```
+
+The url is built as `<schema>://<hostname>[:<port>][<path>]/auth.html`. `CLIAUTH_PATH` is empty when
+`auth.html` is in the root of the server.
+
+```bash
 export CLIAUTH_NO_BROWSER=true                # optional: terminal mode (see below)
 ```
 
@@ -135,7 +150,7 @@ Listener: CORS only for the origin of the landing page, answers Private Network 
 ## Differences to bash/auth (auth.sh + auth.ts)
 
 - no `source`: stdout is captured, `--export` + `eval` instead of the sourced `--map`
-- no `.env`, no `bash/exportsource.sh`, no node: the 4 env vars above are the whole configuration
+- no `.env`, no `bash/exportsource.sh`, no node: the 5 env vars above are the whole configuration
 - `AUTH_TIMEOUT`, `AUTH_PORT`, `BROWSER` env vars -> `--timeout`, `--port`, `--browser`
 - `cliauth --get <field>` replaces the node one-liner extracting a value from the json
 - the page has no dependency on `/public/preprocessed.js`; its modules are plain js next to it (no transpilation)
@@ -148,7 +163,10 @@ In the root of the repository: [README.md](../README.md#development) (`xx` menu,
 ```
 main.go  args.go  url.go  server.go  terminal.go  output.go     the program (package main), *_test.go next to them
 web/auth.html                                                   landing page + generator (single file, css embedded)
-web/toBitwarden.js  web/lib/queryParams.js  web/lib/snippet.js  logic of the generator, *.test.js next to them
+web/toBitwarden.js  web/lib/generatorState.js  web/lib/snippet.js
+                                                                logic of the generator, *.test.js next to them
+web/lib/queryparams/core/                                       library keeping the state of the generator in the url,
+                                                                copied as it is from https://github.com/stopsopa/queryParams
 examples/                                                       baseline scripts
 bash/detect_arch.sh                                             arm64 | x64
 compile.sh  test.sh                                             build and tests of this directory

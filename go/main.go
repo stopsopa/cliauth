@@ -19,7 +19,7 @@
 //
 //	main.go      this file: wiring of everything, "cliauth --get"
 //	args.go      arguments of the command line
-//	url.go       url of the landing page from CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME, CLIAUTH_PORT
+//	url.go       url of the landing page from CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME, CLIAUTH_PORT, CLIAUTH_PATH
 //	server.go    the listener and opening of the browser
 //	terminal.go  terminal mode
 //	output.go    formats of stdout
@@ -60,9 +60,10 @@ Options:
   --port <port>      port of the listener on 127.0.0.1, default: free port picked by the system
 
 Env vars:
-  CLIAUTH_SCHEMA       required, http or https     \
-  CLIAUTH_HOSTNAME     required                     > where web/auth.html is deployed
-  CLIAUTH_PORT         optional, digits            /
+  CLIAUTH_SCHEMA       required, http or https          \
+  CLIAUTH_HOSTNAME     required                          \  where web/auth.html is deployed:
+  CLIAUTH_PORT         optional, digits                  /  <schema>://<hostname>[:<port>][<path>]/auth.html
+  CLIAUTH_PATH         optional, directory: /cliauth    /
   CLIAUTH_NO_BROWSER   "true": terminal mode - no listener, no browser, the values are asked in the terminal
 
 Examples:
@@ -114,11 +115,20 @@ func run(argv []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, get
 		return 0
 	}
 
-	base, err := baseURL(getenv)
+	// origin: <schema>://<host>[:<port>], base: origin + directory of auth.html (CLIAUTH_PATH)
+	origin, err := baseURL(getenv)
 
 	if err != nil {
 		return fail(stderr, err)
 	}
+
+	path, err := pagePath(getenv)
+
+	if err != nil {
+		return fail(stderr, err)
+	}
+
+	base := origin + path
 
 	var values []string
 
@@ -138,7 +148,7 @@ func run(argv []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, get
 			html = string(content)
 		}
 
-		values, err = runListener(a, base, html, stderr, func(target string) {
+		values, err = runListener(a, origin, base, html, stderr, func(target string) {
 			openBrowser(target, a.Browser, stderr)
 		})
 	}

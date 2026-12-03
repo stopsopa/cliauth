@@ -1,7 +1,7 @@
 # cliauth (bash/auth) - specification
 
 Name of the tool: **cliauth**. Its env vars have the prefix `CLIAUTH_`
-(`CLIAUTH_SCHEMA`, `CLIAUTH_HOSTNAME`, `CLIAUTH_PORT`, `CLIAUTH_NO_BROWSER`).
+(`CLIAUTH_SCHEMA`, `CLIAUTH_HOSTNAME`, `CLIAUTH_PORT`, `CLIAUTH_PATH`, `CLIAUTH_NO_BROWSER`).
 Before the rename the first three were `PROD_SCHEMA`, `PROD_HOSTNAME`, `PROD_PORT` - these still exist in `.env`
 for the rest of the project and are still what `auth.html` validates (from `/public/preprocessed.js`),
 `auth.sh` doesn't read them anymore. Not renamed: `AUTH_TIMEOUT`, `AUTH_PORT` (port of the listener,
@@ -30,7 +30,7 @@ Contract with the user:
 | `auth.html` (root of the project)       | static landing page: form for the values / generator in direct mode    |
 | `bash/auth/toBitwarden.ts`              | `project` + `script` -> query for the cli and regex for Bitwarden      |
 | `bash/auth/toBitwarden.test.ts`         | tests: `node --test bash/auth/toBitwarden.test.ts`                     |
-| `bash/auth/lib/`                        | state of the generator kept in the url (query params serialiser)       |
+| `bash/auth/lib/`                        | state of the generator kept in the url (`generatorState.ts` + `queryparams/core/`), snippet |
 | `bash/auth/env_vars.sh`                 | baseline example: sourced `--map`                                      |
 | `bash/auth/json.sh`                     | baseline example: sourced `--json`                                     |
 | `scripts/secureenv.sh` (`xx secureenv`) | real usage: password for `securenv encrypt/decrypt`                    |
@@ -43,7 +43,13 @@ auth.sh "<suffix>" [--browser <name|path>] [--html] [--json <field> ... | --map 
 
 - `<suffix>` - required, what goes after `/auth.html`, has to start with `?` or `#`.
   Convention: `?p=<project>&s=<script>` (see "Binding with Bitwarden").
-- url of the page: `${CLIAUTH_SCHEMA}://${CLIAUTH_HOSTNAME}[:${CLIAUTH_PORT}]/auth.html<suffix>`.
+- url of the page: `${CLIAUTH_SCHEMA}://${CLIAUTH_HOSTNAME}[:${CLIAUTH_PORT}][${CLIAUTH_PATH}]/auth.html<suffix>`.
+  `CLIAUTH_PATH` is optional: the directory of `auth.html` on the server (`/cliauth`; leading slash is added,
+  trailing ones removed), empty when the page is in the root. It is not a part of the origin (CORS).
+  Public page, https://stopsopa.github.io/cliauth/auth.html:
+  `CLIAUTH_SCHEMA="https" CLIAUTH_HOSTNAME="stopsopa.github.io" CLIAUTH_PORT="443" CLIAUTH_PATH="/cliauth"`.
+  Local page, http://localhost:4339/auth.html (`xx "serve web"`):
+  `CLIAUTH_SCHEMA="http" CLIAUTH_HOSTNAME="localhost" CLIAUTH_PORT="4339" CLIAUTH_PATH=""`.
   `CLIAUTH_*` come from `.env` in the root of the project (through `bash/exportsource.sh`), variables already exported win.
   `.env` is optional: without it the variables have to be exported.
   Port is skipped when empty or default for the schema.
@@ -104,7 +110,7 @@ For pure terminal environment (ssh, server without a browser). Only the exact va
 
 Ignored in this mode: `--html` (stdin is not read), `--browser`, `AUTH_TIMEOUT` (no timeout), `AUTH_PORT`.
 Ctrl+C or closing the terminal: `auth.ts error: ...` on stderr, exit 1.
-`CLIAUTH_SCHEMA`, `CLIAUTH_HOSTNAME`, `CLIAUTH_PORT` are still required: the url is built and printed.
+`CLIAUTH_SCHEMA`, `CLIAUTH_HOSTNAME` are still required (`CLIAUTH_PORT`, `CLIAUTH_PATH` optional): the url is built and printed.
 
 ```
 CLIAUTH_NO_BROWSER=true /bin/bash auth/env_vars.sh
@@ -196,14 +202,27 @@ Instead of the form it shows the generator:
 The page opened by `auth.sh` shows small link "generator" centered at the bottom of the page (new tab).
 It opens the generator prepopulated with what the form knows: `p` -> `project`, `s` -> `script`,
 fields from the hash -> `username` / `password` checkboxes and extra fields.
+Built by `generatorLink(location.search, fields)` of `generatorState.ts`, not by hand.
 Names of env vars and the mode are not known to the page: defaults are shown (env var = name in upper case, tab env vars).
 
 ### State in the url
 
-`bash/auth/lib/queryParams.ts` - vanilla version of
-https://github.com/stopsopa/select-component/tree/main/vite-project/src/pages/params with the same shape of the config
-(`default`, `encode`, `decode`). Parameter equal to its default is not in the url, unknown parameters survive,
-the url is changed with `history.replaceState`.
+Two things:
+
+- `bash/auth/lib/queryparams/core/` - the library, copied as it is from https://github.com/stopsopa/queryParams
+  (`queryParams.ts`, `locationStore.ts`, `toolsURLSearchParams.ts` and their generated `*.js`). Never edited here.
+  Parameter equal to its default is not in the url, unknown parameters survive, the url is changed with
+  `history.replaceState`, `:` `,` `/` are not percent encoded (`?fields=abc:ABC,def:DEF&project=https://github.com/a/b`).
+- `bash/auth/lib/generatorState.ts` - the mapping of the generator: the config of the library
+  (`default`, `encode`, `decode` of each parameter below) and `generatorLink()` (see "Link from the form to the generator").
+
+The page: `createLocationStore(generatorState)`, `store.getParams()` once at the start,
+`store.setParams(state)` after every change (one change of the url).
+
+Keys in the url are long and booleans are `true` / `false`, against the recommendation of the library
+(one or two characters): urls of the generator are pasted in comments of existing scripts and have to keep working,
+and `p` / `s` are taken by the query of a call of `auth.sh` (the regex in Bitwarden matches them).
+`decode` never throws and accepts only known values (`mode`: `map` | `json`, booleans: exact `true` / `false`).
 
 | parameter     | default    | meaning                                        |
 | ------------- | ---------- | ---------------------------------------------- |
@@ -216,19 +235,13 @@ the url is changed with `history.replaceState`.
 | `passwordEnv` | `PASSWORD` | env var for password                           |
 | `fields`      | `[]`       | extra fields: `name:ENV,name:ENV`              |
 
-The mapping (what is stored where, `encode` / `decode` of each parameter) is defined in `auth.html`:
-`createQueryParams({...})` in the module script at the end of `<body>`.
-
-Fix applied to the library (described at the top of `queryParams.ts`): `:` `,` `/` are not percent encoded
-in the url, to keep it readable - `?fields=abc:ABC,def:DEF&project=https://github.com/a/b`.
-It can't be done in the mapping: `encode` only returns a string which the library encodes later.
-
 ### Modules loaded by the generator
 
 | file                            | role                                             | tests                             |
 | ------------------------------- | ------------------------------------------------ | --------------------------------- |
 | `bash/auth/toBitwarden.ts`      | project + script -> `{ query, regex }`           | `bash/auth/toBitwarden.test.ts`   |
-| `bash/auth/lib/queryParams.ts`  | state <-> query string                           | `bash/auth/lib/queryParams.test.ts` |
+| `bash/auth/lib/generatorState.ts` | mapping state <-> query string, `generatorLink()` | `bash/auth/lib/generatorState.test.ts` |
+| `bash/auth/lib/queryparams/core/` | the library (copied, not tested here)           | -                                 |
 | `bash/auth/lib/snippet.ts`      | state -> snippet, `collect()` = fields + errors  | `bash/auth/lib/snippet.test.ts`   |
 
 The page loads their `*.js` transpiled next to them (`transpile.sh transpile.ignore`, see TRANSPILATION.md).

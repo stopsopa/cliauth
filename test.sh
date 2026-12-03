@@ -77,11 +77,11 @@ EEE
 
     cat <<EEE
 
-node --test auth/toBitwarden.test.ts auth/lib/queryParams.test.ts auth/lib/snippet.test.ts
+node --test auth/toBitwarden.test.ts auth/lib/generatorState.test.ts auth/lib/snippet.test.ts
 
 EEE
 
-    node --test auth/toBitwarden.test.ts auth/lib/queryParams.test.ts auth/lib/snippet.test.ts || FAILED="${FAILED} auth"
+    node --test auth/toBitwarden.test.ts auth/lib/generatorState.test.ts auth/lib/snippet.test.ts || FAILED="${FAILED} auth"
   else
     echo "${0} error: node is not installed or not in PATH - it is needed for the tests of auth/"
     FAILED="${FAILED} node-missing"

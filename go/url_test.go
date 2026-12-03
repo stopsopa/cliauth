@@ -63,6 +63,55 @@ func TestBaseURLErrors(t *testing.T) {
 	}
 }
 
+func TestPagePath(t *testing.T) {
+	cases := []struct {
+		path, want string
+	}{
+		{"", ""},
+		{"/", ""},
+		{"  ", ""},
+		{"/cliauth", "/cliauth"},
+		{"cliauth", "/cliauth"},
+		{"/cliauth/", "/cliauth"},
+		{" /a/b-c/d.e// ", "/a/b-c/d.e"},
+	}
+
+	for _, c := range cases {
+		got, err := pagePath(env(map[string]string{"CLIAUTH_PATH": c.path}))
+
+		if err != nil {
+			t.Errorf(">%s<: unexpected error: %v", c.path, err)
+
+			continue
+		}
+
+		if got != c.want {
+			t.Errorf(">%s<: got >%s< want >%s<", c.path, got, c.want)
+		}
+	}
+
+	for _, path := range []string{"/a?b", "/a#b", "/a b", "/a//b", "/a/auth.html?x=1"} {
+		_, err := pagePath(env(map[string]string{"CLIAUTH_PATH": path}))
+
+		if err == nil || !strings.Contains(err.Error(), "CLIAUTH_PATH=>"+path+"<") {
+			t.Errorf(">%s<: expected error with CLIAUTH_PATH, got: %v", path, err)
+		}
+	}
+
+	// the public page of this project: origin + path is what the urls are built from
+	origin, _ := baseURL(env(map[string]string{"CLIAUTH_SCHEMA": "https", "CLIAUTH_HOSTNAME": "stopsopa.github.io", "CLIAUTH_PORT": "443"}))
+
+	path, _ := pagePath(env(map[string]string{"CLIAUTH_PATH": "/cliauth"}))
+
+	if got := pageURL(origin+path, "?p=a&s=b"); got != "https://stopsopa.github.io/cliauth/auth.html?p=a&s=b" {
+		t.Errorf("pageURL with path: got >%s<", got)
+	}
+
+	if got := deliveredURL(origin+path, "?p=a&s=b#own"); got != "https://stopsopa.github.io/cliauth/auth.html?p=a&s=b#delivered" {
+		t.Errorf("deliveredURL with path: got >%s<", got)
+	}
+}
+
 func TestTargetURL(t *testing.T) {
 	base := "https://stopsopa.github.io"
 

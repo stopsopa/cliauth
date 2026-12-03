@@ -101,7 +101,7 @@ cat <<EEE
   semver tag (xx publish) creates a release
 
   env vars of the tool (all of them):
-    CLIAUTH_SCHEMA  CLIAUTH_HOSTNAME  CLIAUTH_PORT     where auth.html is deployed
+    CLIAUTH_SCHEMA  CLIAUTH_HOSTNAME  CLIAUTH_PORT  CLIAUTH_PATH     where auth.html is deployed
     CLIAUTH_NO_BROWSER=true                            terminal mode
 
 EEE
@@ -114,7 +114,10 @@ EEE
       command: `
 set -e
 
-/bin/bash go/compile.sh "\${@}"
+# go/compile.sh prints the path relative to go/, here it is shown relative to the root of this repository
+BIN="\$(/bin/bash go/compile.sh "\${@}")"
+
+echo "go/\${BIN}"
 `,
       description: `build the cliauth binary for this machine: go/bin/<arch>/cliauth. Optional argument: version reported by the binary (default: dev), e.g. xx compile v1.2.3`,
       confirm: false,
@@ -159,15 +162,47 @@ set -e
       command: `
 set -e
 
+# ARCH_DIR of this machine: where go/compile.sh puts the binary
+source go/bash/detect_arch.sh
+
+# relative to the root of this repository
+BIN_DIR="go/bin/\${ARCH_DIR}"
+
+BIN_STATE="exists"
+
+if [ ! -f "\${BIN_DIR}/cliauth" ]; then
+  BIN_STATE="NOT COMPILED YET, run: xx compile"
+fi
+
 cat <<EEE
 
   serving go/web/ on http://localhost:4339/auth.html (Ctrl+C to stop)
 
-  in another terminal point cliauth to it:
+  in another terminal, in the root of this repository, point cliauth to this server.
+  These four are the parts of the url of the page: <schema>://<hostname>:<port><path>/auth.html
+  (CLIAUTH_PATH is the directory of auth.html ON THE SERVER, it has nothing to do with the binary):
 
     export CLIAUTH_SCHEMA="http"
     export CLIAUTH_HOSTNAME="localhost"
     export CLIAUTH_PORT="4339"
+    export CLIAUTH_PATH=""            # auth.html is in the root of this server: http://localhost:4339/auth.html
+
+  where the binary is - the one compiled in this repository (\${BIN_DIR}/cliauth: \${BIN_STATE}):
+
+    export PATH="\${BIN_DIR}:\\\${PATH}"
+
+  then:
+
+    cliauth --version
+    cliauth "?p=github.com/stopsopa/cliauth&s=test" --json username password
+
+  (the public page instead, https://stopsopa.github.io/cliauth/auth.html:
+
+    export CLIAUTH_SCHEMA="https"
+    export CLIAUTH_HOSTNAME="stopsopa.github.io"
+    export CLIAUTH_PORT="443"
+    export CLIAUTH_PATH="/cliauth"    # auth.html is in the directory /cliauth of that server
+  )
 
   generator: http://localhost:4339/auth.html
 

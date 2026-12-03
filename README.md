@@ -92,31 +92,49 @@ the same terminal, unpack it to the directory your hosting serves as its root:
 tar -xzf cliauth-web.tar.gz -C /path/to/the/root/of/your/static/site
 ```
 
-Four files, they have to stay together and `auth.html` has to be available as `<server>/auth.html`:
+These files, they have to stay together and `auth.html` has to be available as `<server>/auth.html`
+(or `<server>/<CLIAUTH_PATH>/auth.html`):
 
 ```
 auth.html
 toBitwarden.js
-lib/queryParams.js
+lib/generatorState.js
 lib/snippet.js
+lib/queryparams/core/queryParams.js
+lib/queryparams/core/locationStore.js
+lib/queryparams/core/toolsURLSearchParams.js
 ```
 
-To only try it on this machine: `python3 -m http.server 4339 --bind 127.0.0.1 --directory <that directory>`
-and `CLIAUTH_SCHEMA="http" CLIAUTH_HOSTNAME="localhost" CLIAUTH_PORT="4339"` in the next step.
+Two places need no deployment at all: the public page of this project,
+https://stopsopa.github.io/cliauth/auth.html (GitHub Pages, published with every release), and a local
+one: `python3 -m http.server 4339 --bind 127.0.0.1 --directory <that directory>`
+(in this repository: `xx "serve web"`). Both are in the next step.
 
 ### 4. Point cliauth to the page
 
-The whole configuration of the tool, e.g. in `~/.zshrc` or `~/.bashrc`:
+The whole configuration of the tool, e.g. in `~/.zshrc` or `~/.bashrc`. **One** of the two blocks:
 
 ```sh
+# public page: https://stopsopa.github.io/cliauth/auth.html
 export CLIAUTH_SCHEMA="https"                 # required: http or https
 export CLIAUTH_HOSTNAME="stopsopa.github.io"  # required
 export CLIAUTH_PORT="443"                     # optional, skipped in the url when default for the schema
+export CLIAUTH_PATH="/cliauth"                # optional, directory of auth.html on the server
 ```
 
-It gives `https://stopsopa.github.io/auth.html`. Open that address in the browser: opened directly
-(not by `cliauth`) the page is the **generator** of the regular expression for Bitwarden and of
-a ready to paste snippet for your script.
+```sh
+# local page: http://localhost:4339/auth.html  (xx "serve web")
+export CLIAUTH_SCHEMA="http"
+export CLIAUTH_HOSTNAME="localhost"
+export CLIAUTH_PORT="4339"
+export CLIAUTH_PATH=""
+```
+
+The url is built as `<schema>://<hostname>[:<port>][<path>]/auth.html`. `CLIAUTH_PATH` is empty when
+`auth.html` is in the root of the server.
+
+Open that address in the browser: opened directly (not by `cliauth`) the page is the **generator**
+of the regular expression for Bitwarden and of a ready to paste snippet for your script.
 
 One more env var, for a pure terminal environment (ssh, no browser): with `CLIAUTH_NO_BROWSER=true`
 nothing is opened, `cliauth` prints the url and the name of the login item in Bitwarden and asks
@@ -171,8 +189,8 @@ node runs directly). Nothing to install with npm, `package.json` only says `"typ
 
 The demos of `auth/` need the landing page of the original implementation (`auth.html` of
 https://github.com/stopsopa/stopsopa.github.io, it loads `/public/preprocessed.js`) and
-`CLIAUTH_SCHEMA`, `CLIAUTH_HOSTNAME`, `CLIAUTH_PORT`: exported, or in the optional `.env` in the root
-of this repository (not committed).
+`CLIAUTH_SCHEMA`, `CLIAUTH_HOSTNAME`, `CLIAUTH_PORT`, `CLIAUTH_PATH`: exported, or in the optional `.env`
+in the root of this repository (not committed).
 
 ### Github actions
 

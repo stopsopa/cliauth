@@ -14,22 +14,31 @@
 #
 # URL of the landing page is built as:
 #
-#   ${CLIAUTH_SCHEMA}://${CLIAUTH_HOSTNAME}[:${CLIAUTH_PORT}]/auth.html<first argument>
+#   ${CLIAUTH_SCHEMA}://${CLIAUTH_HOSTNAME}[:${CLIAUTH_PORT}][${CLIAUTH_PATH}]/auth.html<first argument>
 #
-#   CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME, CLIAUTH_PORT - read from .env in the root of the project
-#       (through bash/exportsource.sh), e.g.:
+#   CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME, CLIAUTH_PORT, CLIAUTH_PATH - read from .env in the root of the project
+#       (through bash/exportsource.sh). Public page:
 #         CLIAUTH_SCHEMA="https"
 #         CLIAUTH_HOSTNAME="stopsopa.github.io"
 #         CLIAUTH_PORT="443"
-#       gives https://stopsopa.github.io/auth.html...
+#         CLIAUTH_PATH="/cliauth"
+#       gives https://stopsopa.github.io/cliauth/auth.html...
+#       Local page (xx "serve web"):
+#         CLIAUTH_SCHEMA="http"
+#         CLIAUTH_HOSTNAME="localhost"
+#         CLIAUTH_PORT="4339"
+#         CLIAUTH_PATH=""
+#       gives http://localhost:4339/auth.html...
+#       CLIAUTH_PATH is optional: the directory of auth.html on the server ("/cliauth", "cliauth/" means the same),
+#       empty when auth.html is in the root of the server.
 #       The port is added to the url only when it is not default for the schema:
 #       not for https + 443, not for http + 80, not when CLIAUTH_PORT is empty.
 #       .env is optional (then the variables have to be exported). The script fails when CLIAUTH_SCHEMA is not "http" or "https",
-#       CLIAUTH_HOSTNAME is empty or CLIAUTH_PORT is not a number.
+#       CLIAUTH_HOSTNAME is empty, CLIAUTH_PORT is not a number or CLIAUTH_PATH contains ? # or whitespaces.
 #       Variables already exported in the environment win over .env, that is the way to run it
 #       against any other server which serves /auth.html and /public/preprocessed.js
 #       (e.g. local dev server of this project):
-#         CLIAUTH_SCHEMA="http" CLIAUTH_HOSTNAME="localhost" CLIAUTH_PORT="<port>" /bin/bash auth/json.sh
+#         CLIAUTH_SCHEMA="http" CLIAUTH_HOSTNAME="localhost" CLIAUTH_PORT="4339" CLIAUTH_PATH="" /bin/bash auth/json.sh
 #   first argument - REQUIRED, everything what should be after /auth.html: query and/or hash in one string.
 #       It has to start with ? or #, e.g. "?test=abc&two=val#some_hash", "?db=prod", "#only_hash"
 #       (when you need nothing pass just "?"). The script fails when it is empty.
@@ -164,7 +173,7 @@ fi
 # Returns 0 on success, 1 on error (after printing the message to stderr).
 ___auth_main() {
 
-  local _SUFFIX _PREFIX _URL _ENV _SCHEMA _HOST _PORT _SHELL _DIR _0 _SCRIPT _BINARY _ROOT _ARG _MAP _JSON _OUT _TMP _EXPORTS _CODE
+  local _SUFFIX _PREFIX _URL _ENV _SCHEMA _HOST _PORT _PATH _SHELL _DIR _0 _SCRIPT _BINARY _ROOT _ARG _MAP _JSON _OUT _TMP _EXPORTS _CODE
 
   _SHELL="$(ps -p $$ -o comm=)"; # bash || sh || zsh
   _SHELL="$(basename ${_SHELL//-/})"
@@ -221,18 +230,19 @@ ___auth_main() {
   # (what is wrong then is said by the validation below).
   # read the variables from .env in a subshell: other variables from .env are not leaked
   # to the calling shell. exportsource.sh without override mode: value already exported in the environment wins
-  # (CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME, CLIAUTH_PORT - one per line, in this order)
+  # (CLIAUTH_SCHEMA, CLIAUTH_HOSTNAME, CLIAUTH_PORT, CLIAUTH_PATH - one per line, in this order)
   _ENV="$(
     if [[ -f "${_ROOT}/.env" ]]; then
       eval "$(/bin/bash "${_ROOT}/bash/exportsource.sh" "${_ROOT}/.env")"
     fi
-    printf '%s\n%s\n%s\n' "${CLIAUTH_SCHEMA}" "${CLIAUTH_HOSTNAME}" "${CLIAUTH_PORT}"
+    printf '%s\n%s\n%s\n%s\n' "${CLIAUTH_SCHEMA}" "${CLIAUTH_HOSTNAME}" "${CLIAUTH_PORT}" "${CLIAUTH_PATH}"
   )"
 
   {
     IFS= read -r _SCHEMA
     IFS= read -r _HOST
     IFS= read -r _PORT
+    IFS= read -r _PATH
   } <<< "${_ENV}"
 
   if [[ "${_SCHEMA}" != "http" && "${_SCHEMA}" != "https" ]]; then
@@ -264,7 +274,26 @@ ___auth_main() {
     _PREFIX="${_PREFIX}:${_PORT}"
   fi
 
-  _URL="${_PREFIX}/auth.html${_SUFFIX}"
+  # CLIAUTH_PATH (optional): directory of auth.html on the server.
+  # Trailing slashes are removed, leading slash is added: "cliauth/" and "/cliauth" mean the same, "/" means empty
+  while [[ "${_PATH}" == *"/" ]]; do
+
+    _PATH="${_PATH%/}"
+  done
+
+  if [[ -n "${_PATH}" && "${_PATH}" != "/"* ]]; then
+
+    _PATH="/${_PATH}"
+  fi
+
+  if [[ ! "${_PATH}" =~ ^(/[^/?#[:space:]]+)*$ ]]; then
+
+    echo "${_SCRIPT} error: CLIAUTH_PATH=>${_PATH}< should be a path of a directory like '/cliauth' (no ? # or whitespaces), or empty (exported or from >${_ROOT}/.env<)" >&2
+
+    return 1
+  fi
+
+  _URL="${_PREFIX}${_PATH}/auth.html${_SUFFIX}"
 
   if ! command -v node > /dev/null 2>&1; then
 

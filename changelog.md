@@ -2,6 +2,19 @@
 
 Each release has its own `## vX.Y.Z` section. The release workflow copies the section matching the pushed tag to the top of the GitHub release page (`bash/release_notes.sh`), so add the section before running `tag.sh` (`xx publish`, it warns when the section is missing). To see the page before releasing: `xx "release notes preview" vX.Y.Z`.
 
+## v0.0.2
+
+- new optional env var `CLIAUTH_PATH`: the directory of `auth.html` on the server. With it `cliauth` can open a page which is not in the root of the server, like the public one of this project on GitHub Pages, https://stopsopa.github.io/cliauth/auth.html:
+
+  ```sh
+  export CLIAUTH_SCHEMA="https"
+  export CLIAUTH_HOSTNAME="stopsopa.github.io"
+  export CLIAUTH_PORT="443"
+  export CLIAUTH_PATH="/cliauth"
+  ```
+
+- the landing page: a ribbon linking to the repository, and the state of the generator in the url is handled by the new version of https://github.com/stopsopa/queryParams. **The page has more files now** (the whole directory `lib/`): deploy `cliauth-web.tar.gz` again. Urls of the generator from older snippets still work.
+
 ## v0.0.1
 
 - first version: Go port of bash/auth (auth.sh + auth.ts) from https://github.com/stopsopa/stopsopa.github.io

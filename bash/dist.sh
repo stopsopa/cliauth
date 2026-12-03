@@ -6,7 +6,8 @@
 #   cliauth-linux-x64       Linux, x64
 #   cliauth-linux-arm64     Linux, arm64
 #   cliauth-web.tar.gz      the static files of the landing page (go/web/ without the tests):
-#                           auth.html, toBitwarden.js, lib/queryParams.js, lib/snippet.js
+#                           auth.html, toBitwarden.js and the directory lib/ (generatorState.js, snippet.js,
+#                           queryparams/core/*.js)
 #   SHA256SUMS.txt          checksums of all of the above
 #
 #   /bin/bash bash/dist.sh                    (from any directory) version: dev, directory: dist
@@ -70,7 +71,7 @@ EEE
 # COPYFILE_DISABLE: tar of macOS would add ._* files with extended attributes
 (
   cd "${_ROOT}/go/web"
-  COPYFILE_DISABLE=1 tar -czf "${DIST}/cliauth-web.tar.gz" auth.html toBitwarden.js lib/queryParams.js lib/snippet.js
+  COPYFILE_DISABLE=1 tar -czf "${DIST}/cliauth-web.tar.gz" --exclude '*.test.js' --exclude '.DS_Store' auth.html toBitwarden.js lib
 )
 
 (

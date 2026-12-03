@@ -39,7 +39,7 @@ func listen(t *testing.T, argv []string, html string, client func(address string
 
 	opened := ""
 
-	values, err := runListener(a, testBase, html, io.Discard, func(target string) {
+	values, err := runListener(a, testBase, testBase, html, io.Discard, func(target string) {
 		opened = target
 
 		address, state := parseTarget(target)

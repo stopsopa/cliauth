@@ -159,7 +159,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # GitHub Pages: the content of cliauth-web.tar.gz built by the job "build" (auth.html,
-  # toBitwarden.js, lib/queryParams.js, lib/snippet.js), nothing else.
+  # toBitwarden.js, lib/), nothing else.
   #
   # Two jobs on purpose: when deploy-pages runs in the same job right after the upload,
   # it often doesn't see the artifact yet ("No artifacts named github-pages were found",

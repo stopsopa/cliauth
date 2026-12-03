@@ -3,7 +3,7 @@
 #
 #   go    go vet + go test: arguments, url, output formats, the listener (the test plays the browser),
 #         terminal mode. Files *_test.go next to the code.
-#   web   node --test: logic of the generator in web/ (toBitwarden.js, lib/queryParams.js, lib/snippet.js).
+#   web   node --test: logic of the generator in web/ (toBitwarden.js, lib/generatorState.js, lib/snippet.js).
 #         Files *.test.js next to the code. Needs node 20+, no npm install - there are no dependencies.
 #
 #   /bin/bash test.sh          (from any directory) everything
@@ -78,11 +78,11 @@ if [[ "${PART}" == "all" || "${PART}" == "web" ]]; then
 
     cat <<EEE
 
-node --test web/toBitwarden.test.js web/lib/queryParams.test.js web/lib/snippet.test.js
+node --test web/toBitwarden.test.js web/lib/generatorState.test.js web/lib/snippet.test.js
 
 EEE
 
-    node --test web/toBitwarden.test.js web/lib/queryParams.test.js web/lib/snippet.test.js || FAILED="${FAILED} web"
+    node --test web/toBitwarden.test.js web/lib/generatorState.test.js web/lib/snippet.test.js || FAILED="${FAILED} web"
   else
     echo "${0} error: node is not installed or not in PATH - it is needed only for the tests of web/"
     FAILED="${FAILED} node-missing"
