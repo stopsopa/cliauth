@@ -2,16 +2,16 @@
 # the pushed tag starts .github/workflows/ci.yml which tests, builds and publishes the GitHub release
 # (see "Release" in README.md).
 #
-#   /bin/bash tag.sh           asks: patch / minor / major
+#   /bin/bash tag.sh           choose patch / minor / major from a list (needs node)
 #   /bin/bash tag.sh patch     x.y.Z+1
 #   /bin/bash tag.sh minor     x.Y+1.0
 #   /bin/bash tag.sh major     X+1.0.0
 #
 # The same through the menu: xx publish [patch|minor|major]
-# Before it: add section "## <new tag>" to changelog.md, it is meant to be the top of the release page.
+# Before it: add section "## <new tag>" to changelog.md, it becomes the top of the release page
+# (preview: xx "release notes preview" <new tag>).
 #
-# Brought from https://github.com/stopsopa/gitz (tag.sh). One difference: the choices are asked with
-# plain "read" instead of bash/file/fuzzy.ts - this project has no node tooling to depend on.
+# Brought from https://github.com/stopsopa/gitz (tag.sh, bash/file/fuzzy.ts).
 
 _SHELL="$(ps -p $$ -o comm=)"; # bash || sh || zsh
 _SHELL="$(basename ${_SHELL//-/})"
@@ -39,13 +39,13 @@ RESET=$'\033[0m'
 
 MODE="${1}"
 
-# no argument: ask
+# no argument: choose from the list
 if [[ -z "${MODE}" ]]; then
-  read -r -p "${YELLOW}patch / minor / major:${RESET} " MODE || {
-    echo ""
+  MODE="$(printf "patch\nminor\nmajor\n" | NODE_OPTIONS= node "${_DIR}/bash/file/fuzzy.ts")"
+  if [[ "${?}" -ne 0 || -z "${MODE}" ]]; then
     echo "${0} error: no mode selected"
     exit 1
-  }
+  fi
 fi
 
 if [[ "${MODE}" != "patch" && "${MODE}" != "minor" && "${MODE}" != "major" ]]; then
@@ -104,14 +104,15 @@ the new commit, but origin still has the old one. Two ways to fix it:${RESET}
 
   ${CYAN}local${RESET}   git push --force origin ${TAGS_ARGS[*]}
           origin gets local tags - pick it if you rewrote the history on purpose.
+          Pushed tag starts the release again for that tag.
 
   ${CYAN}remote${RESET}  git fetch --tags --force
-          local tags are replaced with those from origin, nothing is pushed.
+          local tags are replaced with those from origin, nothing is pushed, no release.
           Tag stays on the old commit (old history is still reachable on origin through it).
 
 EEE
 
-  read -r -p "${YELLOW}local / remote / abort:${RESET} " FIX || FIX="abort"
+  FIX="$(printf "local\nremote\nabort\n" | NODE_OPTIONS= node "${_DIR}/bash/file/fuzzy.ts")"
 
   if [[ "${FIX}" == "local" ]]; then
     git push --force origin "${TAGS_ARGS[@]}" || {
@@ -198,6 +199,7 @@ fi
 cat <<EEE
 
 ${BOLD}About to create and push tag:${RESET} ${GREEN}${BOLD}${NEW_TAG}${RESET}
+${GRAY}(the pushed tag starts the release)${RESET}
 
 EEE
 

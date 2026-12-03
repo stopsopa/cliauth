@@ -183,7 +183,18 @@ One workflow: [.github/workflows/ci.yml](.github/workflows/ci.yml).
 | every push, every pull request   | `test` (`/bin/bash test.sh`) -> `build` (`/bin/bash bash/dist.sh`, version `dev`)    |
 | push of a semver tag (`v1.2.3`)  | the same with the tag as the version, and then `release`: the GitHub release        |
 
+| push of a semver tag (`v1.2.3`)  | ... and `pages-build` -> `pages-deploy`: the landing page on GitHub Pages            |
+
 Nothing is published when the tests fail. A tag which is not `vX.Y.Z` starts nothing.
+
+GitHub Pages gets exactly the content of `cliauth-web.tar.gz` of the same run:
+https://stopsopa.github.io/cliauth/auth.html. One time setup in the repository (both are needed):
+
+1. Settings -> Pages -> Build and deployment -> Source: "GitHub Actions"
+2. Settings -> Environments -> `github-pages` -> Deployment branches and tags -> add a rule: ref type
+   "Tag", name pattern `v*` (by default only the default branch is allowed to deploy)
+
+To put the page of the current `main` there without a release: Actions -> the workflow -> Run workflow.
 
 ### Release
 
@@ -194,3 +205,4 @@ Nothing is published when the tests fail. A tag which is not `vX.Y.Z` starts not
 The pushed tag starts the workflow: tests, binaries of four platforms + `cliauth-web.tar.gz` +
 `SHA256SUMS.txt`, the GitHub release with the download and checksum commands ready to copy
 (`bash/release_notes.sh`, preview: `xx "release notes preview" v0.1.0`).
+The same run deploys the landing page to GitHub Pages.

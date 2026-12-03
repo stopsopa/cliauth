@@ -252,7 +252,7 @@ set -e
 /bin/bash tag.sh "\$@"
 `,
       description: `create and push new tag (choose patch / minor / major, or: xx publish patch), github actions (.github/workflows/ci.yml) will test, build and publish the release`,
-      confirm: true,
+      confirm: false,
     },
     ...setup,
   };
