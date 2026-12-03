@@ -82,7 +82,27 @@
       src="https://stopsopa.github.io/ace-editor-webcomponent/ace-web-component.js"
       data-main-ace="https://cdnjs.cloudflare.com/ajax/libs/ace/1.43.3/ace.min.js"
     ></script>
+    <!--
+      <github-ribbon> - the ribbon in the bottom left corner linking to the repository of this tool,
+      https://github.com/MarketingPipeline/GitHub-Ribbon-Web-Component
+      This page receives passwords and the script comes from somebody else's repository, so it is
+      pinned to one commit and guarded with "integrity": the browser refuses to run anything else
+      than exactly this file. To update: new commit hash in the url + new hash of the file:
+        curl -fsSL <url> | openssl dgst -sha384 -binary | openssl base64 -A
+    -->
+    <script
+      src="https://cdn.jsdelivr.net/gh/MarketingPipeline/GitHub-Ribbon-Web-Component@5f640637c69e8633e5011ae60413fdbc8f158f3b/dist/github-ribbon-wc.min.js"
+      integrity="sha384-LSNoL9oM+0AzHELLQvCyZgPJdiUKgnBMqGsSXQBFWNe6Tt8Sf9ZSz53XIUWdb119"
+      crossorigin="anonymous"
+      defer
+    ></script>
     <style>
+      @media print {
+        github-ribbon {
+          display: none;
+        }
+      }
+
       /* gcp-css sets "display" of buttons, which would win with the hidden attribute - keep hidden elements hidden */
       [hidden] {
         display: none !important;
@@ -640,6 +660,17 @@
     </style>
   </head>
   <body>
+    <!--
+      both modes: ribbon in the bottom left corner (script and css in <head>).
+      The corner is the attribute "side" (bottom-left | bottom-right | top-left | top-right), the text is "message".
+    -->
+    <github-ribbon
+      link="https://github.com/stopsopa/cliauth"
+      side="bottom-left"
+      color="#679d2c"
+      message="Fork me on GitHub"
+      data-testid="github-ribbon"
+    ></github-ribbon>
     <!--
       optional html passed to cliauth through stdin (--html) is inserted here:
       above the form, not limited by its width and not styled by gcp-css
