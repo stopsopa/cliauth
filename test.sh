@@ -65,11 +65,11 @@ if [[ "${PART}" == "all" || "${PART}" == "auth" ]]; then
 
   cat <<EEE
 
-bash -n (syntax check): auth/*.sh bash/*.sh go/*.sh go/examples/*.sh go/bash/*.sh tag.sh test.sh
+bash -n (syntax check): auth/*.sh bash/*.sh go/*.sh go/examples/*.sh go/bash/*.sh .github/*.sh tag.sh test.sh
 
 EEE
 
-  for FILE in auth/*.sh bash/*.sh go/*.sh go/examples/*.sh go/bash/*.sh tag.sh test.sh; do
+  for FILE in auth/*.sh bash/*.sh go/*.sh go/examples/*.sh go/bash/*.sh .github/*.sh tag.sh test.sh; do
     /bin/bash -n "${FILE}" || FAILED="${FAILED} syntax:${FILE}"
   done
 

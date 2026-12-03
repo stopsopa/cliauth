@@ -171,6 +171,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
+      # needed for .github/clean_before_release_to_gh_pages.sh
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
       - name: Download release files
         uses: actions/download-artifact@v8
         with:
@@ -182,8 +186,11 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS.txt)
           mkdir -p "${RUNNER_TEMP}/site"
           tar -xzf dist/cliauth-web.tar.gz -C "${RUNNER_TEMP}/site"
-          find "${RUNNER_TEMP}/site" -type f
-          test -f "${RUNNER_TEMP}/site/auth.html"
+
+      # removes what should never be published (node_modules, tests, ...) and lists what is left:
+      # all files, and once more from the biggest to the smallest
+      - name: Clean the site and list its files
+        run: /bin/bash .github/clean_before_release_to_gh_pages.sh "${RUNNER_TEMP}/site"
 
       - name: Configure Pages
         uses: actions/configure-pages@v6
