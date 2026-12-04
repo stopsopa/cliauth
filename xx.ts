@@ -104,6 +104,7 @@ cat <<EEE
   env vars of the tool (all of them):
     CLIAUTH_SCHEMA  CLIAUTH_HOSTNAME  CLIAUTH_PORT  CLIAUTH_PATH     where auth.html is deployed
     CLIAUTH_NO_BROWSER=true                            terminal mode
+    CLIAUTH_JSON=true                                  terminal mode: all values pasted at once as one json
     CLIAUTH_CONFIRM=false  CLIAUTH_RELEASES            only for: cliauth --update
 
 EEE

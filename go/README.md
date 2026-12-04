@@ -40,6 +40,7 @@ The url is built as `<schema>://<hostname>[:<port>][<path>]/auth.html`. `CLIAUTH
 
 ```bash
 export CLIAUTH_NO_BROWSER=true                # optional: terminal mode (see below)
+export CLIAUTH_JSON=true                      # optional, only in terminal mode: all values pasted as one json
 ```
 
 There are no other env vars of the tool itself, everything else is an argument.
@@ -168,11 +169,40 @@ login item in Bitwarden, the regular expression for its field "URI", and a url t
 https://stopsopa.github.io/cliauth/auth.html?p=github.com/me/project&s=deploy.sh#manual.username,password
 ```
 
-That url opens the page in **manual mode**: the same fields, filled in by Bitwarden, each with a "Copy" button.
+That url opens the page in **manual mode**: the same fields, filled in by Bitwarden, each with a "Copy" button,
+and under them one json with all values (for `CLIAUTH_JSON=true`, below).
 Nothing is sent anywhere from it - there is no listener to send to. Then `cliauth` asks for the fields one by one
 (paste what was copied). After the last one everything continues as usual (the same stdout). Input is read from
 `/dev/tty`, so it works inside `$(...)` and with `--html`. Ignored in this mode: `--html`, `--browser`,
 `--timeout`, `--port`. Ctrl+C: exit 1.
+
+### All values at once: `CLIAUTH_JSON=true`
+
+Only in terminal mode. Instead of asking for the values one by one, the terminal asks once, for one json with
+all of them. The manual page always shows that json under the fields (in an editor, with a "Copy json" button):
+
+```bash
+export CLIAUTH_NO_BROWSER=true
+export CLIAUTH_JSON=true
+```
+
+```json
+{
+  "username": "YWRtaW4=",
+  "password": "c2VjcmV0",
+  "abc": ""
+}
+```
+
+- only the values, and every one of them is encoded with base64 (of utf-8), always. `cliauth` decodes all of them.
+- base64 only makes the values not readable at a glance (on the screen, in the clipboard history) and safe to paste
+  (quotes, spaces, new lines). It is not encryption.
+- `CLIAUTH_JSON` changes only what the terminal asks for. The page is the same with and without it: the fields
+  with their "Copy" buttons and the json under them. Nothing about it is in the url.
+- the paste is not echoed. "Copy json" copies it in one line; a json selected by hand in many lines works too.
+  Long values are fine (the limit of the length of a line in a terminal doesn't apply).
+- everything after the paste is as usual: the same stdout (plain / `--json` / `--map`).
+- any other value than `true` is an error.
 
 ## Modes of the page
 
@@ -181,7 +211,7 @@ Nothing is sent anywhere from it - there is no listener to send to. Then `cliaut
 | url                                                    | mode      | what is shown                                                        |
 | ------------------------------------------------------ | --------- | -------------------------------------------------------------------- |
 | `...#<port>.<state>.<fields>` (opened by `cliauth`)     | form      | the fields + "Send to CLI": the values go to the listener             |
-| `?p=...` in the query, or `...#manual.<fields>`         | manual    | the fields with "Copy" buttons, nothing is sent (terminal mode)       |
+| `?p=...` in the query, or `...#manual.<fields>`         | manual    | the fields with "Copy" buttons and one json with all values, nothing is sent (terminal mode) |
 | anything else                                          | generator | regex for Bitwarden, snippet for the script                           |
 
 `p` is enough to tell a call from the generator: every call is `?p=<project>&s=<script>` by convention, and

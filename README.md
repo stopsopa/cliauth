@@ -140,6 +140,8 @@ One more env var, for a pure terminal environment (ssh, no browser): with `CLIAU
 nothing is opened, `cliauth` prints the name of the login item in Bitwarden and a url to open by hand
 in any browser (the page then only shows the fields, filled in by Bitwarden, with "Copy" buttons), and
 asks for the values in the terminal, one by one. The output is the same.
+With `CLIAUTH_JSON=true` on top of it the terminal asks once, for one json with all values which that page
+shows under the fields: [go/README.md](go/README.md#all-values-at-once-cliauth_jsontrue).
 
 ### Update
 
@@ -160,6 +162,68 @@ Only the binary is updated. The landing page is deployed separately: repeat step
 says the page has changed (not needed when you use the public page, it is published with every release).
 
 `v0.0.1` has no `--update`: from that one update by hand, repeating steps 1 and 2.
+
+## Docker
+
+To have `cliauth` in an image: download the binary of one particular release in a throwaway stage, verify its
+checksum there, and copy only the verified file to your image. The binary is static (no libc, no dependencies),
+so it works in any linux image: debian, alpine, distroless.
+
+```dockerfile
+# ---- stage: download cliauth and verify its checksum ---------------------------------------------
+# alpine has everything needed (wget with https, sha256sum), nothing is installed. It is not your base image:
+# nothing of this stage ends up in the final image except the one file copied below.
+FROM alpine:3.20 AS cliauth
+
+# The release, and the checksums of its linux binaries: from "SHA-256 Checksums" at the bottom of the page
+# of that release, https://github.com/stopsopa/cliauth/releases - always change the three together.
+ARG CLIAUTH_VERSION="v0.2.0"
+ARG CLIAUTH_SHA256_AMD64="3f7191aa47c95eaf9090d88a2395317ca89beb4ea8521049e7e2fbac0a23103c"
+ARG CLIAUTH_SHA256_ARM64="1a5d5d2461655f5224af3dc7c8e0aa2c855da08ac4449eca1775afab5dd71e8a"
+
+# defined by docker for the platform the image is built for: amd64 | arm64
+ARG TARGETARCH
+
+RUN set -e; \
+    case "${TARGETARCH}" in \
+      amd64) FILE="cliauth-linux-x64";   SHA256="${CLIAUTH_SHA256_AMD64}" ;; \
+      arm64) FILE="cliauth-linux-arm64"; SHA256="${CLIAUTH_SHA256_ARM64}" ;; \
+      *) echo "cliauth: there is no released binary for TARGETARCH=>${TARGETARCH}<"; exit 1 ;; \
+    esac; \
+    wget -O /cliauth "https://github.com/stopsopa/cliauth/releases/download/${CLIAUTH_VERSION}/${FILE}"; \
+    # the build stops here when the file is not exactly the released one \
+    echo "${SHA256}  /cliauth" | sha256sum -c -; \
+    chmod 755 /cliauth; \
+    # and it has to be the version asked for \
+    test "$(/cliauth --version)" = "${CLIAUTH_VERSION}"
+
+# ---- your image ------------------------------------------------------------------------------------
+FROM debian:12.8-slim
+
+# one layer, one file
+COPY --from=cliauth /cliauth /usr/local/bin/cliauth
+
+# where auth.html is (step 4 above)
+ENV CLIAUTH_SCHEMA="https" \
+    CLIAUTH_HOSTNAME="stopsopa.github.io" \
+    CLIAUTH_PORT="443" \
+    CLIAUTH_PATH="/cliauth"
+
+# there is no browser in a container and the browser of the host can't reach a listener inside of it:
+# terminal mode, the values are pasted in the terminal (all at once as one json)
+ENV CLIAUTH_NO_BROWSER="true" \
+    CLIAUTH_JSON="true"
+```
+
+- **The checksum is pinned in the Dockerfile**, not downloaded next to the binary: a `SHA256SUMS.txt` fetched
+  from the same place as the file would prove nothing. To upgrade change `CLIAUTH_VERSION` and both
+  `CLIAUTH_SHA256_*` together (don't use `cliauth --update` in an image: the next build would bring the old one back).
+- `docker build --platform linux/amd64,linux/arm64 ...` builds both, each with its own binary and checksum.
+- **Terminal mode needs a terminal**: `docker run -it ...` (`docker compose run`, or `stdin_open: true` + `tty: true`).
+  `cliauth` prints the url to open in the browser of any machine and waits for the paste.
+  Without `-it` it fails with a message instead of hanging.
+- `CLIAUTH_JSON` needs a release which has it (`cliauth --help` lists it). `v0.2.0` from the example doesn't yet:
+  there the variable is ignored and the values are asked one by one.
 
 ## Usage
 
@@ -208,6 +272,10 @@ The demos of `auth/` need the landing page of the original implementation (`auth
 https://github.com/stopsopa/stopsopa.github.io, it loads `/public/preprocessed.js`) and
 `CLIAUTH_SCHEMA`, `CLIAUTH_HOSTNAME`, `CLIAUTH_PORT`, `CLIAUTH_PATH`: exported, or in the optional `.env`
 in the root of this repository (not committed).
+
+What needs a real browser, Bitwarden and a real terminal: [MANUAL_TESTING.md](MANUAL_TESTING.md). The two demo
+scripts of `auth/` run against both implementations: `CLIAUTH_BINARY="go/bin/<arch>/cliauth" /bin/bash auth/json.sh`
+makes the Go binary do the work instead of `auth.ts`.
 
 ### Github actions
 

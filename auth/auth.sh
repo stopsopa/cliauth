@@ -12,6 +12,10 @@
 # Only the values are printed to stdout, all other messages go to stderr.
 # Can be called from any directory.
 #
+# CLIAUTH_BINARY=<path to cliauth> - the Go implementation (go/) does the work instead of auth.ts:
+#   CLIAUTH_BINARY="go/bin/arm64/cliauth" /bin/bash auth/json.sh
+# Everything this script adds stays the same (the sourced mode), see "What does the work" below.
+#
 # URL of the landing page is built as:
 #
 #   ${CLIAUTH_SCHEMA}://${CLIAUTH_HOSTNAME}[:${CLIAUTH_PORT}][${CLIAUTH_PATH}]/auth.html<first argument>
@@ -173,7 +177,7 @@ fi
 # Returns 0 on success, 1 on error (after printing the message to stderr).
 ___auth_main() {
 
-  local _SUFFIX _PREFIX _URL _ENV _SCHEMA _HOST _PORT _PATH _SHELL _DIR _0 _SCRIPT _BINARY _ROOT _ARG _MAP _JSON _OUT _TMP _EXPORTS _CODE
+  local _SUFFIX _PREFIX _URL _ENV _SCHEMA _HOST _PORT _PATH _ENGINE _SHELL _DIR _0 _SCRIPT _BINARY _ROOT _ARG _MAP _JSON _OUT _TMP _EXPORTS _CODE
 
   _SHELL="$(ps -p $$ -o comm=)"; # bash || sh || zsh
   _SHELL="$(basename ${_SHELL//-/})"
@@ -295,11 +299,49 @@ ___auth_main() {
 
   _URL="${_PREFIX}${_PATH}/auth.html${_SUFFIX}"
 
-  if ! command -v node > /dev/null 2>&1; then
+  # What does the work - the listener or the terminal mode, and printing the values:
+  #   by default    node auth.ts "<url>" ...                       (next to this file)
+  #   CLIAUTH_BINARY=<path>  the Go implementation of the same thing: <path> "<suffix>" ...
+  #                          (go/compile.sh builds go/bin/<arch>/cliauth; path relative to the current directory
+  #                          or absolute). Everything this script adds (sourced mode: exports, JSON_STDOUT) stays.
+  # Both take the same arguments after the first one and print the same stdout. The differences are handled here:
+  #   - the binary builds the url itself from CLIAUTH_SCHEMA... - it gets them as resolved above (.env included)
+  #   - AUTH_TIMEOUT, AUTH_PORT, BROWSER are env vars for auth.ts and arguments (--timeout, --port, --browser) for the binary
+  if [[ -n "${CLIAUTH_BINARY}" ]]; then
 
-    echo "${_SCRIPT} error: node is not installed or not in PATH" >&2
+    if [[ ! -f "${CLIAUTH_BINARY}" || ! -x "${CLIAUTH_BINARY}" ]]; then
 
-    return 1
+      echo "${_SCRIPT} error: CLIAUTH_BINARY=>${CLIAUTH_BINARY}< is not an executable file (build it: /bin/bash go/compile.sh, or unset CLIAUTH_BINARY to use auth.ts)" >&2
+
+      return 1
+    fi
+
+    _ENGINE=(env "CLIAUTH_SCHEMA=${_SCHEMA}" "CLIAUTH_HOSTNAME=${_HOST}" "CLIAUTH_PORT=${_PORT}" "CLIAUTH_PATH=${_PATH}" "${CLIAUTH_BINARY}" "${_SUFFIX}")
+
+    if [[ -n "${AUTH_TIMEOUT}" ]]; then
+
+      _ENGINE+=(--timeout "${AUTH_TIMEOUT}")
+    fi
+
+    if [[ -n "${AUTH_PORT}" ]]; then
+
+      _ENGINE+=(--port "${AUTH_PORT}")
+    fi
+
+    if [[ -n "${BROWSER}" ]]; then
+
+      _ENGINE+=(--browser "${BROWSER}")
+    fi
+  else
+
+    if ! command -v node > /dev/null 2>&1; then
+
+      echo "${_SCRIPT} error: node is not installed or not in PATH" >&2
+
+      return 1
+    fi
+
+    _ENGINE=(node "${_DIR}/auth.ts" "${_URL}")
   fi
 
   _MAP="false"
@@ -323,7 +365,7 @@ ___auth_main() {
   if [[ "${___AUTH_SOURCED}" == "true" && "${_MAP}" == "true" ]]; then
 
     # auth.ts prints its own error message to stderr
-    if ! _OUT="$(node "${_DIR}/auth.ts" "${_URL}" "${@}")"; then
+    if ! _OUT="$("${_ENGINE[@]}" "${@}")"; then
 
       echo "${_SCRIPT} error: capturing values from the browser failed (timeout or other error - see messages above)" >&2
 
@@ -366,7 +408,7 @@ ___auth_main() {
   if [[ "${___AUTH_SOURCED}" == "true" && "${_JSON}" == "true" ]]; then
 
     # auth.ts prints its own error message to stderr
-    if ! _OUT="$(node "${_DIR}/auth.ts" "${_URL}" "${@}")"; then
+    if ! _OUT="$("${_ENGINE[@]}" "${@}")"; then
 
       echo "${_SCRIPT} error: capturing values from the browser failed (timeout or other error - see messages above)" >&2
 
@@ -380,7 +422,7 @@ ___auth_main() {
   fi
 
   # all other cases: just print what auth.ts prints
-  node "${_DIR}/auth.ts" "${_URL}" "${@}"
+  "${_ENGINE[@]}" "${@}"
 }
 
 ___auth_main "${@}"

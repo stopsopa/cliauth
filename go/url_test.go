@@ -156,6 +156,46 @@ func TestPageDeliveredAndItem(t *testing.T) {
 		t.Errorf("manualURL with own hash: got >%s<", got)
 	}
 
+	for value, want := range map[string]bool{"": false, " ": false, "true": true} {
+		if got, err := jsonMode(env(map[string]string{"CLIAUTH_JSON": value})); err != nil || got != want {
+			t.Errorf("jsonMode(%s): got %v %v", value, got, err)
+		}
+	}
+
+	for _, value := range []string{"false", "1", "yes", "all", "TRUE"} {
+		if _, err := jsonMode(env(map[string]string{"CLIAUTH_JSON": value})); err == nil || !strings.Contains(err.Error(), "CLIAUTH_JSON=>"+value+"<") {
+			t.Errorf("jsonMode(%s): expected error, got %v", value, err)
+		}
+	}
+
+	// the same cases as in web/lib/generatorState.test.js (generatorLink)
+	for _, c := range []struct {
+		suffix string
+		fields []string
+		want   string
+	}{
+		{"?p=github.com/a/b&s=x.sh", []string{"username", "password", "token", "extra_data"}, "?project=github.com/a/b&script=x.sh&fields=token:TOKEN,extra_data:EXTRA_DATA"},
+		{"?p=a&s=b", []string{"password"}, "?project=a&script=b&username=false"},
+		{"?p=a&s=b", []string{"username"}, "?project=a&script=b&password=false"},
+		{"?test=abc&two=val#own", []string{"password"}, "?username=false"},
+		{"#only_hash", []string{"username", "password"}, ""},
+		// what is not a letter, a digit or * - . _ : , / is percent encoded, space is +
+		{"?p=git@github.com:a/b c&s=d%26e~*", []string{"username", "password"}, "?project=git%40github.com:a/b+c&script=d%26e%7E*"},
+	} {
+		if got := generatorURL(base, c.suffix, c.fields); got != base+"/auth.html"+c.want {
+			t.Errorf("generatorURL(%s, %v): got >%s< want >%s<", c.suffix, c.fields, got, base+"/auth.html"+c.want)
+		}
+	}
+
+	info := newCallInfo("https://stopsopa.github.io/cliauth", Args{Suffix: "?p=a/b&s=x.sh", Fields: []string{"password", "abc"}})
+
+	if info.Manual != "https://stopsopa.github.io/cliauth/auth.html?p=a/b&s=x.sh#manual.password,abc" ||
+		info.Item != "?p=a/b&s=x.sh" ||
+		info.Regex != `.*[?&]p=a/b&s=x\.sh([&#].*)?$` ||
+		info.Generator != "https://stopsopa.github.io/cliauth/auth.html?project=a/b&script=x.sh&username=false&fields=abc:ABC" {
+		t.Errorf("newCallInfo: got %+v", info)
+	}
+
 	// the same cases as in web/toBitwarden.test.js (toRegex)
 	for suffix, want := range map[string]string{
 		"?p=github.com/stopsopa/stopsopa.github.io&s=scripts/secureenv.sh": `.*[?&]p=github\.com/stopsopa/stopsopa\.github\.io&s=scripts/secureenv\.sh([&#].*)?$`,

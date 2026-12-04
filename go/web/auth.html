@@ -24,7 +24,9 @@
 
   MANUAL MODE: the page opened by a human with "p" in the query (?p=<project>&s=<script>) or with the hash
   #manual.<field>,<field> - what terminal mode of cliauth (CLIAUTH_NO_BROWSER=true) prints and what the generator
-  links to. No listener: the fields are only shown (filled in by the password manager), each with a "Copy" button.
+  links to. No listener: the fields are only shown (filled in by the password manager), each with a "Copy" button,
+  and under them one json with all values (each encoded with base64) in <ace-editor>, to paste all of them in the
+  terminal at once (what cliauth asks for with CLIAUTH_JSON=true).
 
   DIRECT MODE (generator): the page opened without any of the above - by a human, not by cliauth.
   Instead of the form it shows the generator: project + script -> regex for Bitwarden, name of the login item
@@ -71,6 +73,16 @@
        * Place for your own logic. By default it does the same as onDelivered(): closes the tab.
        */
       async function onCancelled() {
+        await onDelivered();
+      }
+
+      /**
+       * EVENT: called once, in MANUAL MODE (the page opened by hand, terminal mode of cliauth), one second after
+       * the button "Copy json" copied all values to the clipboard. At this moment the values are already
+       * removed from the page. Place for your own logic. By default it does the same as onDelivered(): closes the tab.
+       * Not called by the "Copy" buttons of single fields: after one of them there are usually more to copy.
+       */
+      async function onCopied() {
         await onDelivered();
       }
     </script>
@@ -231,9 +243,9 @@
         color: var(--gcp-css-gray-text);
       }
 
-      /* MANUAL MODE: each field has a "Copy" button next to it */
+      /* MANUAL MODE: each field has a "Copy" button next to it, under the fields the editor with the json */
       .auth_form.auth_manual {
-        width: 420px;
+        width: min(640px, calc(100% - 32px));
 
         .auth_copy_row {
           display: flex;
@@ -243,6 +255,17 @@
           .input-wrapper {
             flex: 1;
           }
+        }
+
+        .auth_json {
+          margin: 0 0 12px;
+        }
+
+        /* "Copy json" on the left, "Prettify json" on the right */
+        .auth_json_buttons {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
         }
       }
 
@@ -946,7 +969,11 @@
        *   - parameter "p" in the query: by convention every call of cliauth is "?p=<project>&s=<script>",
        *     the generator never uses "p" (its parameters are "project", "script"... - ./lib/generatorState.js)
        *   - hash "#manual.<field>,<field>[/<own hash>]" - it also says which fields to show
-       *     (without it: username and password)
+       *     (without it: username and password). manualHash: [1] fields, [2] own hash
+       *
+       * What cliauth has to tell this page is in the hash, never in the query: the hash is not sent to
+       * the server, it is removed from the address bar below, and the query - what Bitwarden matches the login
+       * item by - stays exactly as the script gave it.
        */
       const manualHash = location.hash.match(/^#manual\.([a-zA-Z0-9_]+(?:,[a-zA-Z0-9_]+)*)(?:\/(.*))?$/);
 
@@ -1184,7 +1211,7 @@
         document.querySelector('[data-testid="auth-title"]').textContent = "Values for the terminal";
 
         document.querySelector('[data-testid="auth-description"]').textContent =
-          "This page was opened by hand, not by cliauth: there is no script waiting for the values and nothing is sent anywhere. Let the password manager fill the fields in, then copy each value and paste it in the terminal.";
+          "This page was opened by hand, not by cliauth: there is no script waiting for the values and nothing is sent anywhere. Let the password manager fill the fields in, then copy what the terminal asks for: each value with its button, or all of them at once as the json below (CLIAUTH_JSON=true). Values in the json are encoded with base64: not readable at a glance and safe to paste - it is not encryption.";
 
         submit.hidden = true;
 
@@ -1194,7 +1221,28 @@
 
         const fields = document.querySelector('[data-testid="auth-fields"]');
 
+        // changes the label of the button for a moment after copying
+        const copyButton = (label, testid, getText) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = label;
+          button.dataset.testid = testid;
+
+          button.addEventListener("click", async () => {
+            await navigator.clipboard.writeText(getText());
+
+            button.textContent = "Copied";
+
+            setTimeout(() => {
+              button.textContent = label;
+            }, 1500);
+          });
+
+          return button;
+        };
+
         /**
+         * One by one - what the terminal asks for by default:
          * <div class="auth_copy_row">
          *   <div class="input-wrapper"> ... the same field as in the form for cliauth ... </div>
          *   <button type="button" data-testid="auth-copy-<name>">Copy</button>
@@ -1207,26 +1255,151 @@
 
             const field = buildField(name);
 
-            const button = document.createElement("button");
-            button.type = "button";
-            button.textContent = "Copy";
-            button.dataset.testid = `auth-copy-${name}`;
-
-            button.addEventListener("click", async () => {
-              await navigator.clipboard.writeText(field.querySelector("input").value);
-
-              button.textContent = "Copied";
-
-              setTimeout(() => {
-                button.textContent = "Copy";
-              }, 1500);
-            });
-
-            row.append(field, button);
+            row.append(
+              field,
+              copyButton("Copy", `auth-copy-${name}`, () => field.querySelector("input").value),
+            );
 
             return row;
           }),
         );
+
+        /**
+         * All at once - what the terminal asks for with CLIAUTH_JSON=true: one json with all values,
+         * always shown under the fields (the page doesn't know what the terminal asks for, and doesn't have to).
+         *   {
+         *     "username": "YWRtaW4=",
+         *     "password": "c2VjcmV0",
+         *     "abc": ""
+         *   }
+         * Only the values, EVERY one encoded with base64 (of utf-8): nothing is readable at a glance and nothing
+         * in a value (quotes, spaces, new lines) can break the paste. cliauth decodes all of them.
+         * Shown in <ace-editor> (created only here: the form for cliauth doesn't need it) in ONE line, the way
+         * "Copy json" copies it (easier to paste in a terminal); the button "Prettify json" shows it indented.
+         */
+        {
+          const base64 = (value) => {
+            let binary = "";
+
+            for (const byte of new TextEncoder().encode(value)) {
+              binary += String.fromCharCode(byte);
+            }
+
+            return btoa(binary);
+          };
+
+          const build = () => {
+            const data = {};
+
+            for (const name of names) {
+              // no input: the values were already removed from the page (after "Copy json")
+              data[name] = base64(document.getElementById(name)?.value ?? "");
+            }
+
+            return data;
+          };
+
+          const wrapper = document.createElement("div");
+          // no-gcp-css: internals of the editor are not a form to style
+          wrapper.className = "no-gcp-css auth_json";
+
+          const editor = document.createElement("ace-editor");
+          editor.id = "auth-json-editor";
+          editor.setAttribute("lang", "json");
+          editor.setAttribute("readonly", "");
+          editor.dataset.testid = "auth-json-editor";
+
+          wrapper.append(editor);
+
+          // what is in the editor now, kept here to not read it back from the web component
+          let shown = "";
+
+          // false (default): the json in ONE line, exactly what "Copy json" copies. true: indented, easier to read
+          let pretty = false;
+
+          const refresh = () => {
+            const next = pretty ? JSON.stringify(build(), null, 2) : JSON.stringify(build());
+
+            if (next !== shown) {
+              shown = next;
+
+              // assigning .value is safe also before the web component is initialized
+              editor.value = next;
+            }
+          };
+
+          /**
+           * Under the editor: [Copy json]                                   [Prettify json]
+           * "Prettify json" (secondary button, on the right) only changes how the json is SHOWN in the editor:
+           * indented with JSON.stringify(json, null, 2), pressed again - back to one line.
+           * "Copy json" always copies one line, no matter what is shown.
+           */
+          const prettify = document.createElement("button");
+          prettify.type = "button";
+          prettify.className = "secondary";
+          prettify.textContent = "Prettify json";
+          prettify.dataset.testid = "auth-json-prettify";
+
+          prettify.addEventListener("click", () => {
+            pretty = !pretty;
+
+            prettify.textContent = pretty ? "One line json" : "Prettify json";
+
+            refresh();
+          });
+
+          const buttons = document.createElement("div");
+          buttons.className = "auth_json_buttons";
+
+          const copy = copyButton("Copy json", "auth-json-copy", () => JSON.stringify(build()));
+
+          /**
+           * Everything needed is in the clipboard now, so the page is done: one second later (time to see
+           * "Copied") the values are removed from the page and onCopied() (top of <head>) closes the tab.
+           * Registered after the listener of copyButton(), and that one copies before its first await:
+           * when this one runs the clipboard is already being written.
+           * The values are removed first on purpose: the browser might refuse to close the tab,
+           * then it stays open with the message and without the secrets (reload brings the form back).
+           */
+          let closing = false;
+
+          copy.addEventListener("click", () => {
+            if (closing) {
+              return;
+            }
+
+            closing = true;
+
+            setTimeout(async () => {
+              fields.replaceChildren();
+
+              wrapper.remove();
+
+              buttons.remove();
+
+              const done = document.querySelector('[data-testid="auth-done"]');
+
+              done.textContent = "Copied. Paste it in the terminal. You can close this tab.";
+
+              done.hidden = false;
+
+              await onCopied();
+            }, 1000);
+          });
+
+          buttons.append(copy, prettify);
+
+          fields.after(wrapper, buttons);
+
+          fields.addEventListener("input", refresh);
+
+          fields.addEventListener("change", refresh);
+
+          // a password manager might fill the fields in without any event
+          setInterval(refresh, 400);
+
+          refresh();
+        }
 
         fields.querySelector("input").focus();
 

@@ -16,6 +16,10 @@ Each release has its own `## vX.Y.Z` section. The release workflow copies the se
 
 - **manual mode of the landing page**, for terminal mode (`CLIAUTH_NO_BROWSER=true`): the url printed in the terminal (`...?p=...&s=...#manual.<fields>`) now opens the fields with "Copy" buttons instead of the generator. Nothing is sent from that page, the values are pasted in the terminal. Every url with `p` in the query opens it; the generator links to it.
 
+- **`CLIAUTH_JSON=true`**, for terminal mode: the terminal asks once, for one json with all values, instead of field by field. The manual page always shows that json under the fields, with a "Copy json" button; every value in it is encoded with base64 (not readable at a glance, safe to paste).
+
+- in every mode `cliauth` now prints, before anything else: the url of the page to open by hand, the name of the login item in Bitwarden with the regular expression for its "URI", and the url of the generator prepopulated with the call (in colors, when stderr is a terminal).
+
 - new optional env var `CLIAUTH_PATH`: the directory of `auth.html` on the server. With it `cliauth` can open a page which is not in the root of the server, like the public one of this project on GitHub Pages, https://stopsopa.github.io/cliauth/auth.html:
 
   ```sh

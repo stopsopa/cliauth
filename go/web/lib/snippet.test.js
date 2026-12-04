@@ -92,8 +92,8 @@ describe("snippet", () => {
 
     // the call: stdout captured, heredoc attached to the group, failure stops the script
     assert.ok(
-      text.startsWith(
-        `set -e\n\n{ CLIAUTH_EXPORTS="$(cliauth "${QUERY}" --html --export --map username MY_USER password PASSWORD extra_data EXTRA_DATA)"; } <<EEE || exit 1\n`
+      text.includes(
+        `\nset -e\n\n{ CLIAUTH_EXPORTS="$(cliauth "${QUERY}" --html --export --map username MY_USER password PASSWORD extra_data EXTRA_DATA)"; } <<EEE || exit 1\n`
       )
     );
 
@@ -114,7 +114,7 @@ describe("snippet", () => {
   it("mode json: list of the fields, env vars ignored", () => {
     const text = snippet({ ...base, mode: "json", username: false, fields: [{ name: "extra_data", env: "IGNORED" }] });
 
-    assert.ok(text.startsWith(`set -e\n\n{ JSON_STDOUT="$(cliauth "${QUERY}" --html --json password extra_data)"; } <<EEE || exit 1\n`));
+    assert.ok(text.includes(`\nset -e\n\n{ JSON_STDOUT="$(cliauth "${QUERY}" --html --json password extra_data)"; } <<EEE || exit 1\n`));
 
     assert.ok(text.includes('# from here: ${JSON_STDOUT} = {"password":"...","extra_data":"..."}'));
 
@@ -138,17 +138,33 @@ describe("snippet", () => {
   it("url of the generator is added as a comment, only when given", () => {
     const url = "https://stopsopa.github.io/auth.html?project=github.com/a/b&fields=abc:ABC";
 
-    assert.ok(snippet({ ...base, url }).startsWith(`set -e\n\n# generated with (open to change it):\n# ${url}\n{ CLIAUTH_EXPORTS=`));
+    assert.ok(snippet({ ...base, url }).includes(`\nset -e\n\n# generated with (open to change it):\n# ${url}\n{ CLIAUTH_EXPORTS=`));
 
     assert.ok(!snippet(base).includes("generated with"));
   });
 
-  it("set -e is the first line of both snippets, with and without the url", () => {
+  it("set -e with its explanation is at the top of both snippets, above everything executed", () => {
     for (const mode of ["map", "json"]) {
-      assert.ok(snippet({ ...base, mode }).startsWith("set -e\n\n"));
+      for (const url of [undefined, "https://example.com/auth.html"]) {
+        const lines = snippet({ ...base, mode, url }).split("\n");
 
-      assert.ok(snippet({ ...base, mode, url: "https://example.com/auth.html" }).startsWith("set -e\n\n# generated with"));
+        // the comment, set -e, empty line - nothing else before
+        assert.match(lines[0], /^# set -e: stop this script on the first command which fails/);
+
+        assert.equal(lines[3], "set -e");
+
+        assert.equal(lines[4], "");
+
+        assert.ok(lines.slice(0, 3).every((line) => line.startsWith("#")));
+      }
     }
+
+    assert.equal(snippet({ ...base, mode: "map" }).split("\n")[2], "# is never passed to eval below.");
+
+    assert.equal(
+      snippet({ ...base, mode: "json" }).split("\n")[2],
+      "# is never taken for the json and no value is extracted from it."
+    );
   });
 
   it("query not defined yet: placeholder", () => {

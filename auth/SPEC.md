@@ -1,7 +1,7 @@
 # cliauth (bash/auth) - specification
 
 Name of the tool: **cliauth**. Its env vars have the prefix `CLIAUTH_`
-(`CLIAUTH_SCHEMA`, `CLIAUTH_HOSTNAME`, `CLIAUTH_PORT`, `CLIAUTH_PATH`, `CLIAUTH_NO_BROWSER`).
+(`CLIAUTH_SCHEMA`, `CLIAUTH_HOSTNAME`, `CLIAUTH_PORT`, `CLIAUTH_PATH`, `CLIAUTH_NO_BROWSER`, `CLIAUTH_JSON`).
 Before the rename the first three were `PROD_SCHEMA`, `PROD_HOSTNAME`, `PROD_PORT` - these still exist in `.env`
 for the rest of the project and are still what `auth.html` validates (from `/public/preprocessed.js`),
 `auth.sh` doesn't read them anymore. Not renamed: `AUTH_TIMEOUT`, `AUTH_PORT` (port of the listener,
@@ -79,6 +79,29 @@ auth.sh "<suffix>" [--browser <name|path>] [--html] [--json <field> ... | --map 
 - `user`, `login` or `email` in the name: `autocomplete="username"`.
 - Bitwarden fills `username` / `password` from the login item itself and other fields from custom fields
   of the item with the same name. So at least one of `username`, `password` is needed.
+
+### `CLIAUTH_BINARY`: the Go implementation behind auth.sh
+
+`CLIAUTH_BINARY=<path of cliauth>` (relative to the current directory or absolute): `auth.sh` runs that binary
+(`go/`) instead of `node auth.ts`. Everything `auth.sh` adds stays: validation, `.env`, the sourced mode (exports,
+`JSON_STDOUT`). Both programs take the same arguments after the first one and print the same stdout, the differences
+are handled in `auth.sh`: the binary gets `CLIAUTH_SCHEMA`, `CLIAUTH_HOSTNAME`, `CLIAUTH_PORT`, `CLIAUTH_PATH` as
+resolved (it builds the url itself) and the suffix instead of the url; `AUTH_TIMEOUT`, `AUTH_PORT`, `BROWSER` become
+`--timeout`, `--port`, `--browser`. Not an executable file: error. This is how `auth/json.sh` and `auth/env_vars.sh`
+test both implementations, see `MANUAL_TESTING.md`.
+
+### What is printed about every call
+
+In every mode (browser, terminal, terminal with `CLIAUTH_JSON`), to stderr, before anything else - the same block
+in both implementations (`describe()` in `auth.ts`, `describe()` in `go/terminal.go`):
+
+- the page for these values to open by hand: `<page><query>#manual.<fields>[/<own hash>]` - in reverse colors
+- the login item in Bitwarden: its name (green) and the regular expression for its field "URI" (blue)
+- the generator prepopulated with this call (black on green): `generatorLink()` of `lib/generatorState.ts`,
+  the same logic as the link "generator" at the bottom of the page (Go: `generatorURL()` in `go/url.go`,
+  tested against the same cases)
+
+No colors when stderr is not a terminal or `NO_COLOR` is defined.
 
 ## Flow
 
@@ -186,11 +209,33 @@ Detected by (one is enough, and only when there is no `#<port>.<state>.<fields>`
 - hash `#manual.<field>,<field>[/<own hash>]` - it also says which fields to show (without it: `username`, `password`)
 
 There is no listener: nothing is sent anywhere. The page shows the same fields as the form (the same `id`, `name`,
-`type`, `autocomplete` - so Bitwarden fills them in), each with a "Copy" button, to paste the values in the terminal.
+`type`, `autocomplete` - so Bitwarden fills them in), each with a "Copy" button, to paste the values in the terminal,
+and under them one json with all values (see "One json with all values").
 The address bar is cleaned the same way as in the form (`#manual...` removed, own hash restored).
 Link "generator" at the bottom works as in the form.
 
 Implemented in `go/web/auth.html` (the page of the Go version, published on GitHub Pages).
+
+### One json with all values: `CLIAUTH_JSON=true`
+
+Only in terminal mode, and it only changes what the terminal asks for: once, "paste the json copied from the page
+(not echoed), then Enter", instead of field by field. Nothing about it is in the url, the page is the same.
+
+The page in manual mode always shows, under the fields with their "Copy" buttons, `<ace-editor>` (read only,
+created only in this mode) with one json of all values, refreshed while the fields change (`input` / `change`
+events and every 400 ms: a password manager might fill the fields in without any event), and a button
+"Copy json" which copies it in one line:
+
+```json
+{ "username": "YWRtaW4=", "password": "c2VjcmV0", "abc": "" }
+```
+
+- only the values, EVERY one encoded with base64 (of utf-8), always: not readable at a glance, and nothing in
+  a value can break the paste. The terminal decodes all of them; a value which is not base64 is an error.
+- lines are read until they form a whole json (pasted in many lines), a text not starting with `{` is refused,
+  every asked field has to be there as a string, unknown keys are ignored. Default mode asks again for an empty password.
+- implemented in: `go/web/auth.html`, `go/terminal.go` + `go/url.go`, `auth/auth.ts` + `auth/lib/pastedJson.ts`
+  (tests: `go/terminal_test.go`, `auth/lib/pastedJson.test.ts`). Any other value of `CLIAUTH_JSON` is an error.
 
 ## Direct mode of auth.html (generator)
 

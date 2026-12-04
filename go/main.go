@@ -71,6 +71,8 @@ Env vars:
   CLIAUTH_PORT         optional, digits                  /  <schema>://<hostname>[:<port>][<path>]/auth.html
   CLIAUTH_PATH         optional, directory: /cliauth    /
   CLIAUTH_NO_BROWSER   "true": terminal mode - no listener, no browser, the values are asked in the terminal
+  CLIAUTH_JSON         "true", only in terminal mode: the terminal asks once, for the json with all values
+                       copied from the page (values encoded with base64), instead of field by field
 
 Env vars of --update:
   CLIAUTH_CONFIRM      "false": don't ask before replacing the binary
@@ -145,10 +147,19 @@ func run(argv []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, get
 
 	base := origin + path
 
+	// printed in every mode: the page to open by hand, the login item in Bitwarden, the generator
+	info := newCallInfo(base, a)
+
 	var values []string
 
 	if getenv("CLIAUTH_NO_BROWSER") == "true" {
-		values, err = runTerminal(a, manualURL(base, a.Suffix, a.Fields), itemName(a.Suffix), itemRegex(a.Suffix), stderr)
+		asJSON, jsonErr := jsonMode(getenv)
+
+		if jsonErr != nil {
+			return fail(stderr, jsonErr)
+		}
+
+		values, err = runTerminal(a, info, asJSON, stderr)
 	} else {
 		// html to show on the page above the fields - the page fetches it from the listener
 		html := ""
@@ -162,6 +173,8 @@ func run(argv []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, get
 
 			html = string(content)
 		}
+
+		describe(stderr, info)
 
 		values, err = runListener(a, origin, base, html, stderr, func(target string) {
 			openBrowser(target, a.Browser, stderr)

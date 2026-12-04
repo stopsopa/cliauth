@@ -29,6 +29,10 @@
 # no browser, the fields are asked in the terminal).
 #   y     - it is exported
 #   Enter - no (default), the browser is opened as usual
+# Then, only in terminal mode, third question: if all values should be pasted at once as one json
+# copied from the page (CLIAUTH_JSON):
+#   y     - CLIAUTH_JSON=true is exported
+#   Enter - no (default), the fields are asked one by one
 # Not asked when stdin is not a terminal.
 #
 
@@ -130,6 +134,27 @@ EEE
   if [[ "${_ANSWER}" == "y" || "${_ANSWER}" == "Y" ]]; then
 
     export CLIAUTH_NO_BROWSER="true"
+
+    # third question, only in terminal mode: one by one, or all at once as one json copied from the page
+    cat <<EEE
+
+All values pasted at once, as one json copied from the page:
+
+  CLIAUTH_JSON=true
+
+  y     - yes, export it
+  Enter - no (default), the fields are asked one by one
+
+EEE
+
+    printf "One json? [y/N]: "
+
+    read -r _ANSWER
+
+    if [[ "${_ANSWER}" == "y" || "${_ANSWER}" == "Y" ]]; then
+
+      export CLIAUTH_JSON="true"
+    fi
   fi
 fi
 

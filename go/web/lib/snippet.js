@@ -129,8 +129,17 @@ export default function snippet(state) {
 
   const query = state.query || "?p=<project>&s=<script>";
 
+  // what would happen with the output of a failed cliauth, said in the words of each mode
+  const danger =
+    state.mode === "json"
+      ? "# is never taken for the json and no value is extracted from it."
+      : "# is never passed to eval below.";
+
   const head = [
     // at the very top: the script stops on the first failed command, not only where "|| exit 1" is written
+    "# set -e: stop this script on the first command which fails. Here it is a safety net for cliauth:",
+    "# when it fails (timeout, the tab closed, Ctrl+C, wrong arguments) what it printed (nothing, or not everything)",
+    danger,
     "set -e",
     "",
     // url alone in its line: easy to copy, nothing to cut off

@@ -76,6 +76,10 @@ import { Writable } from "node:stream";
 
 import { toRegex } from "./toBitwarden.ts";
 
+import parsePasted, { jsonMode, PastedIncomplete } from "./lib/pastedJson.ts";
+
+import { generatorLink } from "./lib/generatorState.ts";
+
 type Mode = "plain" | "json" | "map";
 
 type Args = {
@@ -275,6 +279,72 @@ try {
   fail(`invalid url of the landing page >${url}<`);
 }
 
+/**
+ * Prints what is worth knowing about this call, the same block in every mode (browser, terminal, terminal
+ * with CLIAUTH_JSON):
+ *   - the page for these values to open by hand: <page><query>#manual.<field>,<field>[/<own hash>]
+ *     (MANUAL MODE of auth.html: the fields with "Copy" buttons, nothing is sent anywhere)
+ *   - the login item in Bitwarden: its name (= the query of the url, not decoded) and the regular expression
+ *     for its field "URI" (toRegex() of toBitwarden.ts, the same one the generator shows)
+ *   - the generator prepopulated with this call (generatorLink() of lib/generatorState.ts, the same logic
+ *     as the link "generator" at the bottom of the page)
+ * The things to copy stand out: the url of the page in reverse colors (7), name of the item green (32),
+ * the regular expression blue (34), the url of the generator black on green (30;42).
+ * Not when stderr is not a terminal (redirected, captured) or NO_COLOR is defined (https://no-color.org).
+ * Only the text itself is wrapped, so selecting it in the terminal copies exactly the text.
+ */
+function describe(target: string): void {
+  const colors: boolean = Boolean(process.stderr.isTTY) && !process.env.NO_COLOR;
+
+  const paint = (code: string, text: string): string => (colors ? `\x1b[${code}m${text}\x1b[0m` : text);
+
+  const hashIndex: number = target.indexOf("#");
+
+  const withoutHash: string = hashIndex === -1 ? target : target.slice(0, hashIndex);
+
+  const queryIndex: number = withoutHash.indexOf("?");
+
+  // the page itself: schema, host, port, path
+  const page: string = queryIndex === -1 ? withoutHash : withoutHash.slice(0, queryIndex);
+
+  const query: string = queryIndex === -1 ? "" : withoutHash.slice(queryIndex);
+
+  const item: string = query === "" || query === "?" ? "(no query string in the url)" : query;
+
+  let regex: string = "(no query string in the url)";
+
+  try {
+    regex = toRegex(target);
+  } catch {
+    // no query in the url: nothing to match by
+  }
+
+  const manual: string = `${withoutHash}#manual.${args.fields.join(",")}${hashIndex === -1 ? "" : `/${target.slice(hashIndex + 1)}`}`;
+
+  const generatorQuery: string = generatorLink(query, args.fields).toString();
+
+  const generator: string = page + (generatorQuery ? `?${generatorQuery}` : "");
+
+  process.stderr.write(
+    [
+      "",
+      '  page for these values to open by hand (the fields with "Copy" buttons, nothing is sent from it):',
+      "",
+      `    ${paint("7", manual)}`,
+      "",
+      "  login item in Bitwarden:",
+      `    name:                             ${paint("32", item)}`,
+      `    URI (match: Regular expression):  ${paint("34", regex)}`,
+      "",
+      "  generator of this call (to change the fields and get the snippet again):",
+      "",
+      `    ${paint("30;42", generator)}`,
+      "",
+      "",
+    ].join("\n")
+  );
+}
+
 // terminal mode (see the top comment): no listener, no browser, the values are typed in the terminal
 const noBrowser: boolean = process.env.CLIAUTH_NO_BROWSER === "true";
 
@@ -359,61 +429,126 @@ const terminal = async (): Promise<void> => {
       }
     });
 
-  // query string exactly as given in the url (not decoded) = name of the login item in Bitwarden
-  const withoutHash: string = target.split("#")[0];
-
-  const queryIndex: number = withoutHash.indexOf("?");
-
-  const item: string = queryIndex === -1 ? "(no query string in the url)" : withoutHash.slice(queryIndex);
-
-  // the same regular expression the generator shows (toBitwarden.ts)
-  let regex: string = "(no query string in the url)";
+  // CLIAUTH_JSON=true: all values pasted at once as one json copied from the page, instead of one by one.
+  // It only changes what is asked here, the page is the same in both cases
+  let asJson: boolean = false;
 
   try {
-    regex = toRegex(target);
-  } catch {
-    // no query in the url: nothing to match by
+    asJson = jsonMode(process.env.CLIAUTH_JSON);
+  } catch (e) {
+    finished = true;
+
+    rl.close();
+
+    fail((e as Error).message);
   }
-
-  // <page><query>#manual.<field>,<field>[/<own hash>] - MANUAL MODE of auth.html: the fields with "Copy" buttons,
-  // nothing is sent anywhere. Without that hash the page would not know which fields are asked for.
-  const ownHashIndex: number = target.indexOf("#");
-
-  const manual: string = `${withoutHash}#manual.${args.fields.join(",")}${ownHashIndex === -1 ? "" : `/${target.slice(ownHashIndex + 1)}`}`;
 
   process.stderr.write(
     [
       "",
       "auth.ts: CLIAUTH_NO_BROWSER=true - terminal mode: no listener, no browser",
       "",
-      "  open this url in any browser with Bitwarden (also on another machine): it shows the fields below,",
-      '  Bitwarden fills them in and each value has a "Copy" button - nothing is sent anywhere from that page',
-      "",
-      `    ${manual}`,
-      "",
-      "  login item in Bitwarden:",
-      `    name:                             ${item}`,
-      `    URI (match: Regular expression):  ${regex}`,
-      "",
-      "  provide the values (Ctrl+C to cancel):",
-      "",
+      "  open the first url below in any browser with Bitwarden (also on another machine): it shows the fields,",
+      asJson
+        ? '  Bitwarden fills them in. Copy all of them at once with the button "Copy json" under the fields - nothing is sent anywhere from that page'
+        : '  Bitwarden fills them in. Copy each value with its "Copy" button - nothing is sent anywhere from that page',
       "",
     ].join("\n")
   );
 
-  const values: string[] = [];
+  describe(target);
 
-  for (const field of args.fields) {
-    let value: string = await ask(field);
+  process.stderr.write("  provide the values (Ctrl+C to cancel):\n\n");
+
+  // one line of input, never echoed
+  const askHidden = (prompt: string): Promise<string> =>
+    new Promise((resolve) => {
+      process.stderr.write(prompt);
+
+      muted = true;
+
+      rl.question("", (value: string) => {
+        muted = false;
+
+        resolve(value);
+      });
+    });
+
+  /**
+   * CLIAUTH_JSON=true: asks once, for the json copied from the page ("Copy json" gives it in one line). Not echoed.
+   * A json pasted in many lines (selected in the editor by hand) is accepted too: lines are read until
+   * they form a complete json. Anything what doesn't start with "{" is refused straight away.
+   */
+  const askJson = async (): Promise<string[]> => {
+    let text: string = await askHidden("  paste the json copied from the page (not echoed), then Enter: ");
+
+    for (;;) {
+      // Enter pressed before pasting anything: keep waiting
+      if (text.trim() === "") {
+        text = await askHidden("");
+
+        continue;
+      }
+
+      if (!text.trim().startsWith("{")) {
+        process.stderr.write("\n");
+
+        finished = true;
+
+        rl.close();
+
+        return fail("what was pasted is not the json from the page (it should start with {)");
+      }
+
+      try {
+        // every value in the json is base64, parsePasted decodes them
+        const parsed: string[] = parsePasted(text, args.fields);
+
+        process.stderr.write("\n");
+
+        return parsed;
+      } catch (e) {
+        if (e instanceof PastedIncomplete) {
+          text += `\n${await askHidden("")}`;
+
+          continue;
+        }
+
+        process.stderr.write("\n");
+
+        finished = true;
+
+        rl.close();
+
+        return fail(`can't read the pasted json: ${(e as Error).message}`);
+      }
+    }
+  };
+
+  let values: string[] = [];
+
+  if (asJson) {
+    values = await askJson();
 
     // the same rule as in the browser: default mode doesn't accept empty password
-    while (args.mode === "plain" && value === "") {
+    while (args.mode === "plain" && values[0] === "") {
       log("empty password - try again");
 
-      value = await ask(field);
+      values = await askJson();
     }
+  } else {
+    for (const field of args.fields) {
+      let value: string = await ask(field);
 
-    values.push(value);
+      // the same rule as in the browser: default mode doesn't accept empty password
+      while (args.mode === "plain" && value === "") {
+        log("empty password - try again");
+
+        value = await ask(field);
+      }
+
+      values.push(value);
+    }
   }
 
   finished = true;
@@ -607,6 +742,9 @@ const onListening = (): void => {
   const ownHash = hashIndex === -1 ? "" : `/${url.slice(hashIndex + 1)}`;
 
   const target = `${base}#${port}.${state}.${args.fields.join(",")}${ownHash}`;
+
+  // the same block as in terminal mode: the page to open by hand, the login item in Bitwarden, the generator
+  describe(url as string);
 
   log(`listener launched on http://127.0.0.1:${port}/ (timeout ${timeoutSec} sec)`);
 
