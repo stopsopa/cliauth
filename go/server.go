@@ -247,7 +247,8 @@ func runListener(a Args, origin string, base string, html string, stderr io.Writ
 
 	logf(stderr, "listener launched on http://127.0.0.1:%d/ (timeout %d sec)", port, a.Timeout)
 
-	logf(stderr, "opening %s", target)
+	// the url being opened is the last thing printed before waiting for the values, in reverse colors
+	logf(stderr, "opening %s", paint(stderr, "7")(target))
 
 	open(target)
 

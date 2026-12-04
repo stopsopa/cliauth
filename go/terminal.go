@@ -90,19 +90,22 @@ func runTerminal(a Args, info callInfo, asJSON bool, stderr io.Writer) ([]string
 		os.Exit(1)
 	}()
 
-	fmt.Fprintf(stderr, `
-cliauth: CLIAUTH_NO_BROWSER=true - terminal mode: no listener, no browser
+	fmt.Fprint(stderr, "\ncliauth: CLIAUTH_NO_BROWSER=true - terminal mode: no listener, no browser\n")
 
-  open the first url below in any browser with Bitwarden (also on another machine): it shows the fields,
+	describe(stderr, info, false)
+
+	// the url to visit is the last thing printed before the prompt
+	fmt.Fprintf(stderr, `  open this url in any browser with Bitwarden (also on another machine): it shows the fields,
   Bitwarden fills them in. %s - nothing is sent anywhere from that page
+
+    %s
+
+  provide the values (Ctrl+C to cancel):
+
 `, map[bool]string{
 		false: `Copy each value with its "Copy" button`,
 		true:  `Copy all of them at once with the button "Copy json" under the fields`,
-	}[asJSON])
-
-	describe(stderr, info)
-
-	fmt.Fprint(stderr, "  provide the values (Ctrl+C to cancel):\n\n")
+	}[asJSON], paint(stderr, "7")(info.Manual))
 
 	var values []string
 
@@ -121,17 +124,18 @@ cliauth: CLIAUTH_NO_BROWSER=true - terminal mode: no listener, no browser
 	return values, nil
 }
 
-// describe prints what is worth knowing about this call, the same block in every mode (browser, terminal,
-// terminal with CLIAUTH_JSON). The things to copy stand out: the url of the page in reverse colors,
-// name of the login item green, the regular expression blue, the url of the generator black on green.
-func describe(stderr io.Writer, info callInfo) {
-	reverse, green, blue, blackOnGreen := paint(stderr, "7"), paint(stderr, "32"), paint(stderr, "34"), paint(stderr, "30;42")
+// describe prints what is worth knowing about this call, the same in every mode (browser, terminal,
+// terminal with CLIAUTH_JSON): the login item in Bitwarden (name green, the regular expression blue) and
+// the url of the generator (black on green).
+//
+// The url to visit is never here: it is printed by the caller as the LAST thing before waiting for the values,
+// in reverse colors - in terminal mode the page to open by hand (runTerminal), in browser mode the url which
+// is being opened (runListener). withManual: browser mode, where the page to open by hand is only
+// an alternative - mentioned here, without the reverse colors.
+func describe(stderr io.Writer, info callInfo, withManual bool) {
+	green, blue, blackOnGreen := paint(stderr, "32"), paint(stderr, "34"), paint(stderr, "30;42")
 
 	fmt.Fprintf(stderr, `
-  page for these values to open by hand (the fields with "Copy" buttons, nothing is sent from it):
-
-    %s
-
   login item in Bitwarden:
     name:                             %s
     URI (match: Regular expression):  %s
@@ -140,7 +144,15 @@ func describe(stderr io.Writer, info callInfo) {
 
     %s
 
-`, reverse(info.Manual), green(info.Item), blue(info.Regex), blackOnGreen(info.Generator))
+`, green(info.Item), blue(info.Regex), blackOnGreen(info.Generator))
+
+	if withManual {
+		fmt.Fprintf(stderr, `  the same page to open by hand, e.g. on another machine (the fields with "Copy" buttons, nothing is sent from it):
+
+    %s
+
+`, info.Manual)
+	}
 }
 
 // paint returns a function which wraps a text in given ansi color code - or leaves it as it is when the output

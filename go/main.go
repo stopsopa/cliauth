@@ -174,7 +174,7 @@ func run(argv []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, get
 			html = string(content)
 		}
 
-		describe(stderr, info)
+		describe(stderr, info, true)
 
 		values, err = runListener(a, origin, base, html, stderr, func(target string) {
 			openBrowser(target, a.Browser, stderr)

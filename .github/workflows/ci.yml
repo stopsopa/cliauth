@@ -2,25 +2,28 @@ name: CI, Release & Pages
 
 # The only workflow of this repository, one run per push:
 #
-#   every push, every PR          test -> build
-#   push of a semver tag (v1.2.3) ... and then: release                     (GitHub Release)
-#                                           and: pages-build -> pages-deploy (GitHub Pages)
+#   every push, every PR               test -> build
+#   push to main, push of a semver tag ... and then: pages-build -> pages-deploy   (GitHub Pages)
+#   push of a semver tag (v1.2.3)      ... and then: release                       (GitHub Release)
 #
 # The tag is pushed by tag.sh (xx publish). Nothing is published when tests fail.
 #
-# GitHub Pages gets the landing page (go/web/): exactly the content of cliauth-web.tar.gz of the
-# same run, so the page always matches the released binary.
+# GitHub Pages gets the landing page (go/web/): exactly the content of cliauth-web.tar.gz of the same run.
 # Result: https://stopsopa.github.io/cliauth/auth.html
+# Which version is there is written on the page itself (the badge in its top left corner) and in its html:
+#   curl -s https://stopsopa.github.io/cliauth/auth.html | grep cliauth-version
+#   a run of a tag: the tag (v1.2.3), a run of main: short hash of the commit - see bash/dist.sh
+# The last finished run wins: after "xx publish" the page says the tag, after the next push to main the hash.
+#
+# Only main and tags, not other branches: there is one Pages site for the repository, a push to any branch
+# would replace it (and the environment "github-pages" allows only these to deploy, see below).
 #
 # One time setup for Pages in the repository (both are needed):
 #   1. Settings -> Pages -> Build and deployment -> Source: "GitHub Actions"
-#   2. Settings -> Environments -> github-pages -> Deployment branches and tags -> Add deployment
-#      branch or tag rule -> Ref type: Tag, Name pattern: v*
-#      (by default only the default branch is allowed to deploy, a run of a tag is rejected with
-#      "Tag v1.2.3 is not allowed to deploy to github-pages due to environment protection rules")
-#
-# To put the page of the current main on Pages without a release: Actions -> this workflow ->
-# Run workflow (branch main).
+#   2. Settings -> Environments -> github-pages -> Deployment branches and tags: branch "main" and
+#      a tag rule with the pattern v*
+#      (a ref which is not allowed there is rejected with
+#      "... is not allowed to deploy to github-pages due to environment protection rules")
 #
 # Everything the jobs do is a script of this repository, the same ones are used locally:
 #   test     /bin/bash test.sh                 xx test
@@ -33,7 +36,7 @@ on:
     # only semver tags (what tag.sh creates), any other tag starts nothing
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   pull_request:
-  # manual run from Actions tab (on main it republishes Pages)
+  # manual run from Actions tab (on main it publishes Pages again)
   workflow_dispatch:
 
 # nothing by default, every job asks for what it needs
@@ -96,7 +99,8 @@ jobs:
           go-version: stable
           cache: false
 
-      # Version is embedded only when a tag is built. Everything else is "dev".
+      # Version is embedded only when a tag is built. Everything else is "dev" - for the binaries.
+      # The landing page in cliauth-web.tar.gz always gets a version: the tag, or the short hash of the commit.
       # All platforms + cliauth-web.tar.gz + SHA256SUMS.txt, see the top of bash/dist.sh
       - name: Build binaries of all platforms and the archive of the landing page
         env:
@@ -167,7 +171,8 @@ jobs:
   pages-build:
     name: Collect site for GitHub Pages
     needs: build
-    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    # every push to main and every pushed tag (also a manual run on main). Never a pull request, never another branch
+    if: github.event_name != 'pull_request' && (github.ref_type == 'tag' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

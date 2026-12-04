@@ -89,6 +89,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>cliauth</title>
     <!--
+      Version of this page. In this file it is always "dev": bash/dist.sh puts the real one in when it builds
+      cliauth-web.tar.gz (what is released and deployed to GitHub Pages) - the tag of the release (v1.2.3),
+      or the short hash of the commit when the page is published without a tag.
+      It is in the html itself, here and in the badge at the top of <body>, so it can be read without a browser:
+        curl -s https://stopsopa.github.io/cliauth/auth.html | grep cliauth-version
+      Both places are found by bash/dist.sh by the text "cliauth-version" - don't change it.
+    -->
+    <meta name="cliauth-version" content="dev" />
+    <!--
       Both used only in DIRECT MODE (generator), loaded from cdn:
         vanilla-tabs - https://github.com/stopsopa/tabs (its js is imported by the module script at the end of <body>)
         <ace-editor> - web component showing the generated snippet, https://stopsopa.github.io/ace-editor-webcomponent/
@@ -230,6 +239,42 @@
         /* inside of each tab: the editor with the snippet of that tab */
         .auth_snippet {
           margin: 12px 0;
+        }
+      }
+
+      /* badge with the version of the page, top left corner: [cliauth|v1.2.3] */
+      .auth_version {
+        position: fixed;
+        top: 6px;
+        left: 8px;
+        z-index: 10;
+        display: inline-flex;
+        border-radius: 4px;
+        overflow: hidden;
+        font: 11px/18px Verdana, Geneva, sans-serif;
+        text-decoration: none;
+        color: #fff;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+
+        > span {
+          padding: 0 7px;
+          background: #555;
+        }
+
+        /* the version itself */
+        > span[data-cliauth-version] {
+          background: #679d2c;
+          font-weight: bold;
+        }
+
+        &:hover > span[data-cliauth-version] {
+          background: #57861f;
+        }
+      }
+
+      @media print {
+        .auth_version {
+          display: none;
         }
       }
 
@@ -757,6 +802,13 @@
   </head>
   <body>
     <!--
+      Badge with the version of this page, top left corner, in every mode. See <meta name="cliauth-version">
+      in <head>: bash/dist.sh replaces "dev" and the link (the release of the tag, or the commit).
+    -->
+    <a class="auth_version" href="https://github.com/stopsopa/cliauth/releases" target="_blank" rel="noopener" data-testid="auth-version"
+      ><span>cliauth</span><span data-cliauth-version>dev</span></a
+    >
+    <!--
       both modes: ribbon in the bottom left corner (script and css in <head>).
       The corner is the attribute "side" (bottom-left | bottom-right | top-left | top-right), the text is "message".
     -->
@@ -1276,6 +1328,8 @@
          * in a value (quotes, spaces, new lines) can break the paste. cliauth decodes all of them.
          * Shown in <ace-editor> (created only here: the form for cliauth doesn't need it) in ONE line, the way
          * "Copy json" copies it (easier to paste in a terminal); the button "Prettify json" shows it indented.
+         * The editor is editable and "Copy json" copies what is IN THE EDITOR; the button is active only when
+         * every field of the call is filled in there.
          */
         {
           const base64 = (value) => {
@@ -1288,6 +1342,7 @@
             return btoa(binary);
           };
 
+          // the json built from the fields
           const build = () => {
             const data = {};
 
@@ -1299,40 +1354,91 @@
             return data;
           };
 
+          // false (default): the json in ONE line, the way "Copy json" copies it. true: indented, easier to read
+          let pretty = false;
+
+          const format = (data) => (pretty ? JSON.stringify(data, null, 2) : JSON.stringify(data));
+
           const wrapper = document.createElement("div");
           // no-gcp-css: internals of the editor are not a form to style
           wrapper.className = "no-gcp-css auth_json";
 
+          /**
+           * Editable on purpose: what is in the editor is what "Copy json" copies, so the json can be
+           * corrected by hand before copying (a value replaced, a field the password manager didn't fill in).
+           * The fields above stay the source: every change of a field writes the json again (edits are gone).
+           */
           const editor = document.createElement("ace-editor");
           editor.id = "auth-json-editor";
           editor.setAttribute("lang", "json");
-          editor.setAttribute("readonly", "");
           editor.dataset.testid = "auth-json-editor";
 
           wrapper.append(editor);
 
-          // what is in the editor now, kept here to not read it back from the web component
-          let shown = "";
+          // what was written to the editor last time, to read it also before the web component is initialized
+          let written = "";
 
-          // false (default): the json in ONE line, exactly what "Copy json" copies. true: indented, easier to read
-          let pretty = false;
+          // the json built from the fields last time (one line), to notice that a field has changed
+          let built = "";
 
-          const refresh = () => {
-            const next = pretty ? JSON.stringify(build(), null, 2) : JSON.stringify(build());
+          const write = (text) => {
+            written = text;
 
-            if (next !== shown) {
-              shown = next;
+            // assigning .value is safe also before the web component is initialized
+            editor.value = text;
+          };
 
-              // assigning .value is safe also before the web component is initialized
-              editor.value = next;
+          // content of the editor: also what the user typed there
+          const content = () => (typeof editor.value === "string" ? editor.value : written);
+
+          // the object in the editor, null when it is not a json object right now (in the middle of editing)
+          const parsed = () => {
+            try {
+              const data = JSON.parse(content());
+
+              return data !== null && typeof data === "object" && !Array.isArray(data) ? data : null;
+            } catch {
+              return null;
             }
+          };
+
+          /**
+           * "Copy json" is active only when there is something complete to copy: the editor holds a json object
+           * with EVERY field of this call filled in (a string, not empty). Judged by the editor, not by the inputs:
+           * it is the editor what is copied, and a value might have been typed there.
+           */
+          const complete = () => {
+            const data = parsed();
+
+            return data !== null && names.every((name) => typeof data[name] === "string" && data[name] !== "");
+          };
+
+          const copy = copyButton("Copy json", "auth-json-copy", () => JSON.stringify(parsed()));
+
+          const sync = () => {
+            copy.disabled = !complete();
+          };
+
+          // fields -> editor, only when a field has changed: what was typed in the editor is not touched otherwise
+          const refresh = () => {
+            const data = build();
+
+            const next = JSON.stringify(data);
+
+            if (next !== built) {
+              built = next;
+
+              write(format(data));
+            }
+
+            sync();
           };
 
           /**
            * Under the editor: [Copy json]                                   [Prettify json]
            * "Prettify json" (secondary button, on the right) only changes how the json is SHOWN in the editor:
            * indented with JSON.stringify(json, null, 2), pressed again - back to one line.
-           * "Copy json" always copies one line, no matter what is shown.
+           * It formats what is in the editor (also what was typed there). "Copy json" always copies one line.
            */
           const prettify = document.createElement("button");
           prettify.type = "button";
@@ -1345,13 +1451,18 @@
 
             prettify.textContent = pretty ? "One line json" : "Prettify json";
 
-            refresh();
+            // not a json right now (in the middle of editing): nothing to format, left as it is
+            const data = parsed();
+
+            if (data !== null) {
+              write(format(data));
+            }
+
+            sync();
           });
 
           const buttons = document.createElement("div");
           buttons.className = "auth_json_buttons";
-
-          const copy = copyButton("Copy json", "auth-json-copy", () => JSON.stringify(build()));
 
           /**
            * Everything needed is in the clipboard now, so the page is done: one second later (time to see
@@ -1395,8 +1506,19 @@
 
           fields.addEventListener("change", refresh);
 
+          // typing in the editor: only the state of the button depends on it
+          editor.addEventListener("input", sync);
+
           // a password manager might fill the fields in without any event
-          setInterval(refresh, 400);
+          const timer = setInterval(() => {
+            if (closing) {
+              clearInterval(timer);
+
+              return;
+            }
+
+            refresh();
+          }, 400);
 
           refresh();
         }

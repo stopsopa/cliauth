@@ -92,14 +92,18 @@ test both implementations, see `MANUAL_TESTING.md`.
 
 ### What is printed about every call
 
-In every mode (browser, terminal, terminal with `CLIAUTH_JSON`), to stderr, before anything else - the same block
-in both implementations (`describe()` in `auth.ts`, `describe()` in `go/terminal.go`):
+In every mode (browser, terminal, terminal with `CLIAUTH_JSON`), to stderr - the same in both implementations
+(`describe()` in `auth.ts`, `describe()` in `go/terminal.go`), in this order:
 
-- the page for these values to open by hand: `<page><query>#manual.<fields>[/<own hash>]` - in reverse colors
-- the login item in Bitwarden: its name (green) and the regular expression for its field "URI" (blue)
-- the generator prepopulated with this call (black on green): `generatorLink()` of `lib/generatorState.ts`,
-  the same logic as the link "generator" at the bottom of the page (Go: `generatorURL()` in `go/url.go`,
-  tested against the same cases)
+1. the login item in Bitwarden: its name (green) and the regular expression for its field "URI" (blue)
+2. the generator prepopulated with this call (black on green): `generatorLink()` of `lib/generatorState.ts`,
+   the same logic as the link "generator" at the bottom of the page (Go: `generatorURL()` in `go/url.go`,
+   tested against the same cases)
+3. browser mode only: the page to open by hand (`<page><query>#manual.<fields>[/<own hash>]`) as an alternative,
+   without colors
+4. **last, right before waiting for the values, in reverse colors: the url to visit.**
+   Terminal mode: the page to open by hand, after the instruction what to do there, followed by the prompt.
+   Browser mode: the url which is being opened (`opening <url>`).
 
 No colors when stderr is not a terminal or `NO_COLOR` is defined.
 

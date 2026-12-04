@@ -249,7 +249,8 @@ Listener: CORS only for the origin of the landing page, answers Private Network 
 
 ## Development, release
 
-In the root of the repository: [README.md](../README.md#development) (`xx` menu, tests, github actions, how a release is made).
+In the root of the repository: [README.md](../README.md#development) (the `xx` menu, what is needed).
+Github actions and how a release is made: the top of [.github/workflows/ci.yml](../.github/workflows/ci.yml).
 
 ```
 main.go  args.go  url.go  server.go  terminal.go  output.go  update.go

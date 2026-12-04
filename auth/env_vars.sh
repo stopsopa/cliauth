@@ -222,7 +222,7 @@ unset -f _show
 
 export NODE_OPTIONS=
 
-export NODE_OPTIONS=
+echo " ========== here start output from the tool ============= "
 
 # generated with (open to change it):
 # http://localhost:4339/auth.html?project=github.com/stopsopa/stopsopa.github.io&script=auth/json.sh&fields=test_field:TEST_FIELD

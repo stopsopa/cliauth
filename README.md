@@ -227,6 +227,19 @@ ENV CLIAUTH_NO_BROWSER="true" \
 
 ## Usage
 
+The env vars first - this is everything the tool is configured with:
+
+```sh
+export CLIAUTH_SCHEMA="https"
+export CLIAUTH_HOSTNAME="stopsopa.github.io"
+export CLIAUTH_PORT="443"
+export CLIAUTH_PATH="/cliauth"
+# CLIAUTH_NO_BROWSER is not exported: the browser is opened
+# CLIAUTH_JSON is not exported: in terminal mode the fields are asked one by one
+```
+
+Then the call. `cliauth` opens the page, Bitwarden fills the form in, the values come back on stdout:
+
 ```sh
 # one value: the field "password"
 PASSWORD="$(cliauth "?p=github.com/me/project&s=deploy.sh")" || exit 1
@@ -240,72 +253,45 @@ JSON_STDOUT="$(cliauth "?p=github.com/me/project&s=deploy.sh" --json username pa
 USERNAME="$(cliauth --get username <<< "${JSON_STDOUT}")"
 ```
 
+Don't write these by hand: the page opened directly, https://stopsopa.github.io/cliauth/auth.html, is the
+generator - it gives the snippet for your fields and the regular expression for the login item in Bitwarden.
+
+### Try it
+
+Two ready scripts, in a clone of this repository: [auth/json.sh](auth/json.sh) and [auth/env_vars.sh](auth/env_vars.sh).
+They ask which page to use and where the values are provided, print the env vars they chose (the list above)
+and make the call. `CLIAUTH_BINARY` says which program does the work - three flavours of the same call:
+
+```sh
+# the binary installed in the steps above
+CLIAUTH_BINARY="${HOME}/.cliauth/cliauth" /bin/bash auth/json.sh
+
+# the binary built in this repository (/bin/bash go/compile.sh prints its path)
+CLIAUTH_BINARY="go/bin/arm64/cliauth" /bin/bash auth/json.sh
+
+# no binary at all: the original bash + node implementation (node 22.18+)
+/bin/bash auth/json.sh
+```
+
+All of it step by step, every mode with what to expect: [MANUAL_TESTING.md](MANUAL_TESTING.md). It is written as
+the list for manual testing, but it is really also a good introduction to what the tool does.
+
 Everything else (all arguments, html above the form, the generator, terminal mode, how it works):
-[go/README.md](go/README.md). Working demos: [go/examples/env_vars.sh](go/examples/env_vars.sh),
-[go/examples/json.sh](go/examples/json.sh).
+[go/README.md](go/README.md). The binary on its own, without `auth.sh`:
+[go/examples/env_vars.sh](go/examples/env_vars.sh), [go/examples/json.sh](go/examples/json.sh).
 
 ## Development
 
-`xx` (https://github.com/stopsopa/xx) menu: [xx.ts](xx.ts). The same without it:
-
-| xx                                  | script                                                 | what                                                              |
-| ----------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------- |
-| `xx compile [version]`              | `/bin/bash go/compile.sh [version]`                    | `go/bin/<arch>/cliauth`                                           |
-| `xx test`                           | `/bin/bash test.sh`                                    | everything below                                                  |
-| `xx "test go"`                      | `/bin/bash test.sh go`                                 | go vet + go test                                                  |
-| `xx "test web"`                     | `/bin/bash test.sh web`                                | node --test of `go/web/`                                          |
-| `xx "test auth"`                    | `/bin/bash test.sh auth`                               | bash -n of all scripts + node --test of `auth/`                   |
-| `xx "serve web"`                    | `python3 -m http.server ...`                           | `go/web/` on http://localhost:4339                                |
-| `xx "example json"`                 | `/bin/bash go/examples/json.sh`                        | compile + demo of the binary                                      |
-| `xx "example env_vars"`             | `/bin/bash go/examples/env_vars.sh`                    | compile + demo of the binary                                      |
-| `xx "auth json"`                    | `/bin/bash auth/json.sh`                               | demo of the original implementation                               |
-| `xx "auth env_vars"`                | `/bin/bash auth/env_vars.sh`                           | demo of the original implementation                               |
-| `xx "update test"`                  | `go test -run 'TestUpdate' ...`                        | only the tests of `cliauth --update` (fake releases in a local directory) |
-| `xx dist [version]`                 | `/bin/bash bash/dist.sh [version]`                     | all files of a release in `dist/`                                 |
-| `xx "release notes preview" [tag]`  | `/bin/bash bash/release_notes.sh ...`                  | the body of the release page, without releasing                   |
-| `xx publish`                        | `/bin/bash tag.sh [patch\|minor\|major]`               | next version tag created and pushed: the release                  |
+`xx` (https://github.com/stopsopa/xx) menu: [xx.ts](xx.ts) - `xx help` lists what can be run here
+(compile, tests, the local server of the page, the demos, the release).
 
 Needs: go 1.21+ and node 22.18+ (only for the tests: `go/web/*.test.js`, and `auth/*.test.ts` which
 node runs directly). Nothing to install with npm, `package.json` only says `"type": "module"`.
 
-The demos of `auth/` need the landing page of the original implementation (`auth.html` of
-https://github.com/stopsopa/stopsopa.github.io, it loads `/public/preprocessed.js`) and
-`CLIAUTH_SCHEMA`, `CLIAUTH_HOSTNAME`, `CLIAUTH_PORT`, `CLIAUTH_PATH`: exported, or in the optional `.env`
-in the root of this repository (not committed).
+The demos of `auth/` ask which page to use (the public one or the local one) and export
+`CLIAUTH_SCHEMA`, `CLIAUTH_HOSTNAME`, `CLIAUTH_PORT`, `CLIAUTH_PATH` themselves; "keep" takes them from
+the environment or from the optional `.env` in the root of this repository (not committed).
 
-What needs a real browser, Bitwarden and a real terminal: [MANUAL_TESTING.md](MANUAL_TESTING.md). The two demo
-scripts of `auth/` run against both implementations: `CLIAUTH_BINARY="go/bin/<arch>/cliauth" /bin/bash auth/json.sh`
-makes the Go binary do the work instead of `auth.ts`.
+# dev notes
 
-### Github actions
-
-One workflow: [.github/workflows/ci.yml](.github/workflows/ci.yml).
-
-| when                             | what                                                                                |
-| -------------------------------- | ----------------------------------------------------------------------------------- |
-| every push, every pull request   | `test` (`/bin/bash test.sh`) -> `build` (`/bin/bash bash/dist.sh`, version `dev`)    |
-| push of a semver tag (`v1.2.3`)  | the same with the tag as the version, and then `release`: the GitHub release        |
-
-| push of a semver tag (`v1.2.3`)  | ... and `pages-build` -> `pages-deploy`: the landing page on GitHub Pages            |
-
-Nothing is published when the tests fail. A tag which is not `vX.Y.Z` starts nothing.
-
-GitHub Pages gets exactly the content of `cliauth-web.tar.gz` of the same run:
-https://stopsopa.github.io/cliauth/auth.html. One time setup in the repository (both are needed):
-
-1. Settings -> Pages -> Build and deployment -> Source: "GitHub Actions"
-2. Settings -> Environments -> `github-pages` -> Deployment branches and tags -> add a rule: ref type
-   "Tag", name pattern `v*` (by default only the default branch is allowed to deploy)
-
-To put the page of the current `main` there without a release: Actions -> the workflow -> Run workflow.
-
-### Release
-
-1. add the section `## <new tag>` to [changelog.md](changelog.md): it becomes the top of the release page
-2. commit and push
-3. `xx publish` (`/bin/bash tag.sh [patch|minor|major]`): it shows the new tag, waits for Enter, creates the tag and pushes it
-
-The pushed tag starts the workflow: tests, binaries of four platforms + `cliauth-web.tar.gz` +
-`SHA256SUMS.txt`, the GitHub release with the download and checksum commands ready to copy
-(`bash/release_notes.sh`, preview: `xx "release notes preview" v0.1.0`).
-The same run deploys the landing page to GitHub Pages.
+[MANUAL_TESTING.md](MANUAL_TESTING.md)

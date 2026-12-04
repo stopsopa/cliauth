@@ -268,18 +268,34 @@ func TestPaint(t *testing.T) {
 }
 
 func TestDescribe(t *testing.T) {
+	info := callInfo{Manual: "MANUAL", Item: "ITEM", Regex: "REGEX", Generator: "GENERATOR"}
+
 	var output bytes.Buffer
 
-	// not a terminal: no colors
-	describe(&output, callInfo{Manual: "MANUAL", Item: "ITEM", Regex: "REGEX", Generator: "GENERATOR"})
+	// terminal mode: the page to open by hand is printed by the caller, last - not here
+	describe(&output, info, false)
 
-	for _, want := range []string{"\n    MANUAL\n", "name:                             ITEM\n", "URI (match: Regular expression):  REGEX\n", "\n    GENERATOR\n"} {
+	for _, want := range []string{"name:                             ITEM\n", "URI (match: Regular expression):  REGEX\n", "\n    GENERATOR\n"} {
 		if !strings.Contains(output.String(), want) {
 			t.Errorf("no >%s< in >%s<", want, output.String())
 		}
 	}
 
+	if strings.Contains(output.String(), "MANUAL") {
+		t.Errorf("the page to open by hand should not be here: >%s<", output.String())
+	}
+
+	// not a terminal: no colors
 	if strings.Contains(output.String(), "\x1b") {
 		t.Errorf("colors in the output which is not a terminal: >%q<", output.String())
+	}
+
+	// browser mode: mentioned as an alternative, after the generator
+	output.Reset()
+
+	describe(&output, info, true)
+
+	if generator, manual := strings.Index(output.String(), "GENERATOR"), strings.Index(output.String(), "\n    MANUAL\n"); generator == -1 || manual < generator {
+		t.Errorf("got >%s<", output.String())
 	}
 }

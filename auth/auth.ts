@@ -280,27 +280,44 @@ try {
 }
 
 /**
- * Prints what is worth knowing about this call, the same block in every mode (browser, terminal, terminal
- * with CLIAUTH_JSON):
- *   - the page for these values to open by hand: <page><query>#manual.<field>,<field>[/<own hash>]
- *     (MANUAL MODE of auth.html: the fields with "Copy" buttons, nothing is sent anywhere)
- *   - the login item in Bitwarden: its name (= the query of the url, not decoded) and the regular expression
- *     for its field "URI" (toRegex() of toBitwarden.ts, the same one the generator shows)
- *   - the generator prepopulated with this call (generatorLink() of lib/generatorState.ts, the same logic
- *     as the link "generator" at the bottom of the page)
- * The things to copy stand out: the url of the page in reverse colors (7), name of the item green (32),
- * the regular expression blue (34), the url of the generator black on green (30;42).
- * Not when stderr is not a terminal (redirected, captured) or NO_COLOR is defined (https://no-color.org).
+ * Colors of what is printed to stderr. Not when stderr is not a terminal (redirected, captured)
+ * or NO_COLOR is defined (https://no-color.org).
  * Only the text itself is wrapped, so selecting it in the terminal copies exactly the text.
+ *   7 - reverse, 32 - green, 34 - blue, 30;42 - black on green
  */
-function describe(target: string): void {
+function paint(code: string, text: string): string {
   const colors: boolean = Boolean(process.stderr.isTTY) && !process.env.NO_COLOR;
 
-  const paint = (code: string, text: string): string => (colors ? `\x1b[${code}m${text}\x1b[0m` : text);
+  return colors ? `\x1b[${code}m${text}\x1b[0m` : text;
+}
 
+/**
+ * The page for these values to open by hand: <page><query>#manual.<field>,<field>[/<own hash>]
+ * (MANUAL MODE of auth.html: the fields with "Copy" buttons, nothing is sent anywhere)
+ */
+function manualUrl(target: string): string {
   const hashIndex: number = target.indexOf("#");
 
   const withoutHash: string = hashIndex === -1 ? target : target.slice(0, hashIndex);
+
+  return `${withoutHash}#manual.${args.fields.join(",")}${hashIndex === -1 ? "" : `/${target.slice(hashIndex + 1)}`}`;
+}
+
+/**
+ * Prints what is worth knowing about this call, the same in every mode (browser, terminal, terminal
+ * with CLIAUTH_JSON):
+ *   - the login item in Bitwarden: its name (= the query of the url, not decoded), green, and the regular
+ *     expression for its field "URI" (toRegex() of toBitwarden.ts, the same one the generator shows), blue
+ *   - the generator prepopulated with this call (generatorLink() of lib/generatorState.ts, the same logic
+ *     as the link "generator" at the bottom of the page), black on green
+ *
+ * The url to visit is never here: it is printed by the caller as the LAST thing before waiting for the values,
+ * in reverse colors - in terminal mode the page to open by hand, in browser mode the url which is being opened.
+ * withManual: browser mode, where the page to open by hand is only an alternative - mentioned here,
+ * without the reverse colors.
+ */
+function describe(target: string, withManual: boolean): void {
+  const withoutHash: string = target.split("#")[0];
 
   const queryIndex: number = withoutHash.indexOf("?");
 
@@ -319,18 +336,12 @@ function describe(target: string): void {
     // no query in the url: nothing to match by
   }
 
-  const manual: string = `${withoutHash}#manual.${args.fields.join(",")}${hashIndex === -1 ? "" : `/${target.slice(hashIndex + 1)}`}`;
-
   const generatorQuery: string = generatorLink(query, args.fields).toString();
 
   const generator: string = page + (generatorQuery ? `?${generatorQuery}` : "");
 
   process.stderr.write(
     [
-      "",
-      '  page for these values to open by hand (the fields with "Copy" buttons, nothing is sent from it):',
-      "",
-      `    ${paint("7", manual)}`,
       "",
       "  login item in Bitwarden:",
       `    name:                             ${paint("32", item)}`,
@@ -340,6 +351,14 @@ function describe(target: string): void {
       "",
       `    ${paint("30;42", generator)}`,
       "",
+      ...(withManual
+        ? [
+            '  the same page to open by hand, e.g. on another machine (the fields with "Copy" buttons, nothing is sent from it):',
+            "",
+            `    ${manualUrl(target)}`,
+            "",
+          ]
+        : []),
       "",
     ].join("\n")
   );
@@ -443,22 +462,25 @@ const terminal = async (): Promise<void> => {
     fail((e as Error).message);
   }
 
+  process.stderr.write("\nauth.ts: CLIAUTH_NO_BROWSER=true - terminal mode: no listener, no browser\n");
+
+  describe(target, false);
+
+  // the url to visit is the last thing printed before the prompt
   process.stderr.write(
     [
-      "",
-      "auth.ts: CLIAUTH_NO_BROWSER=true - terminal mode: no listener, no browser",
-      "",
-      "  open the first url below in any browser with Bitwarden (also on another machine): it shows the fields,",
+      "  open this url in any browser with Bitwarden (also on another machine): it shows the fields,",
       asJson
         ? '  Bitwarden fills them in. Copy all of them at once with the button "Copy json" under the fields - nothing is sent anywhere from that page'
         : '  Bitwarden fills them in. Copy each value with its "Copy" button - nothing is sent anywhere from that page',
       "",
+      `    ${paint("7", manualUrl(target))}`,
+      "",
+      "  provide the values (Ctrl+C to cancel):",
+      "",
+      "",
     ].join("\n")
   );
-
-  describe(target);
-
-  process.stderr.write("  provide the values (Ctrl+C to cancel):\n\n");
 
   // one line of input, never echoed
   const askHidden = (prompt: string): Promise<string> =>
@@ -744,14 +766,15 @@ const onListening = (): void => {
   const target = `${base}#${port}.${state}.${args.fields.join(",")}${ownHash}`;
 
   // the same block as in terminal mode: the page to open by hand, the login item in Bitwarden, the generator
-  describe(url as string);
+  describe(url as string, true);
 
   log(`listener launched on http://127.0.0.1:${port}/ (timeout ${timeoutSec} sec)`);
 
   // every way of ending this process (values delivered, timeout, error) goes through process.exit()
   // and the listener lives exactly as long as this process
   process.on("exit", (code: number) => log(`listener on http://127.0.0.1:${port}/ closed (exit code ${code})`));
-  log(`opening ${target}`);
+  // the url being opened is the last thing printed before waiting for the values, in reverse colors
+  log(`opening ${paint("7", target)}`);
 
   openBrowser(target, browser);
 };
